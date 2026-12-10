@@ -25,23 +25,36 @@ Cuando hay un cobro real activo, el panel muestra **"Cobrando dinero real"** y e
 
 | | Cómo se abre | Para qué sirve |
 |---|---|---|
-| **Vista previa** | Doble clic en `index.html` | Ver el diseño. Los datos quedan solo en ese computador y el pago es simulado. |
+| **Vista previa** | Doble clic en `index.html` | Ver el diseño. Los datos quedan solo en ese computador y **no se puede pagar**. |
 | **Sitio real** | `node server.js` | Una sola agenda para todas las clientas, cobro real con Webpay y/o Mercado Pago y correos automáticos. |
 
 ## Poner en marcha el servidor
-1. Instala **Node.js 18 o superior** (nodejs.org). No se necesitan otras librerías.
-2. Copia `.env.example` con el nombre `.env` y completa los valores.
-3. En esta carpeta ejecuta: `node server.js`
-4. Abre `http://localhost:3000`. El panel está en `http://localhost:3000/admin.html`.
+1. Instala **Node.js 18 o superior** (nodejs.org).
+2. En esta carpeta ejecuta una vez `npm install` (instala el SDK oficial de Transbank, `transbank-sdk`). INICIAR-SITIO.bat lo hace solo.
+3. Copia `.env.example` con el nombre `.env` y completa los valores.
+4. Ejecuta: `node server.js`
+5. Abre `http://localhost:3000`. El panel está en `http://localhost:3000/admin.html`.
 
-Si no completas `MP_ACCESS_TOKEN`, todo funciona igual, pero el pago es **simulado**. Sirve para probar.
+No existe pago simulado: sin `.env`, Webpay funciona en el **ambiente de integración (pruebas) de Transbank**, con el formulario real de Webpay y tarjetas de prueba.
 
 ## Pasarela de pago Webpay Plus (Transbank)
+Integración con el **SDK oficial `transbank-sdk`** (sólo en el servidor, `server.js`):
+
+| Paso | Endpoint | Qué hace |
+|---|---|---|
+| 1 | `POST /api/pay/:reserva/webpay` | `Transaction.create(buy_order, session_id, amount, return_url)` → devuelve `url` + `token` |
+| 2 | (navegador) | Envía un formulario POST con `token_ws` a la `url` de Webpay |
+| 3 | `GET/POST /api/webpay/return` | `return_url`: recibe `token_ws` y hace `Transaction.commit`; `TBK_TOKEN` = anulado |
+| 4 | `/?bk=...&estado=...` | Página de resultado: aprobado o rechazado, con orden de compra y monto |
+
+La API key nunca llega al navegador: está sólo en `.env` (o en las credenciales de prueba del SDK).
+
 Al pagar el abono, la clienta elige **Webpay** o **Mercado Pago**. Webpay permite pagar con débito (Redcompra), crédito y prepago.
 
 1. La clienta elige su hora y Webpay. El horario queda bloqueado mientras paga.
 2. Se abre el formulario seguro de Transbank y paga ahí. El sitio nunca ve los datos de la tarjeta.
-3. Al volver, el servidor **confirma la transacción con Transbank** y la reserva se confirma sola, con correo de confirmación.
+3. Al volver, el servidor hace `Transaction.commit(token_ws)` y **sólo** da el pago por aprobado si `status == "AUTHORIZED"` y `response_code == 0`. La reserva se confirma sola y se muestra la orden de compra y el monto.
+   Si Transbank devuelve `TBK_TOKEN`, el pago fue anulado por la clienta.
 4. Si la clienta anula o la tarjeta es rechazada, el horario sigue reservado unos minutos para que intente de nuevo o elija otro medio. Si se acaba el tiempo, se libera.
 5. Si pagó pero cerró la ventana antes de volver, el servidor revisa la transacción al vencer el bloqueo y la confirma igual.
 
@@ -94,6 +107,39 @@ Si quieres desactivar Webpay, pon `WEBPAY_ENABLED=false`.
 - Configura las variables del `.env` en el panel del servicio de hosting y apunta tu dominio con https.
 - **Respalda** `data/db.json` con frecuencia. También puedes descargar un respaldo desde el panel, en Configuración.
 
+## Avisos por WhatsApp a las profesionales
+Cada vez que entra una reserva confirmada (pagada en la web o creada en el panel), la profesional que la atiende recibe un WhatsApp con la clienta, su teléfono, el servicio, el día, la hora y la sucursal. Cada reserva se avisa una sola vez y el resultado queda en su historial.
+
+1. En el panel, entra a **Profesionales → Editar** y escribe su **WhatsApp** (ej. `+56 9 1234 5678`).
+2. Elige cómo se envían los mensajes en `.env`:
+
+**Opción real: WhatsApp Business de Meta (`WA_PROVIDER=meta`)**
+1. Crea una app en developers.facebook.com con el producto **WhatsApp** y registra el número de la empresa.
+2. En el Administrador de WhatsApp crea una plantilla de categoría **Utilidad**, llamada `nueva_reserva`, idioma **Español (es)**, con este texto:
+   `Nueva reserva en SkinBody Spa. Clienta: {{1}} ({{2}}). Servicio: {{3}}. Día: {{4}} a las {{5}} hrs. Sucursal: {{6}}.`
+3. Cuando Meta la apruebe, completa `WA_TOKEN` (token permanente) y `WA_PHONE_ID` en `.env`.
+4. Meta cobra cada mensaje según su tarifa vigente para Chile.
+
+**Opción gratis: GREEN-API (`WA_PROVIDER=greenapi`)**
+1. Crea una cuenta en console.green-api.com y una instancia del plan **Developer** (gratis, hasta 3 números distintos al mes).
+2. Escanea el código QR con el WhatsApp del spa (WhatsApp → Dispositivos vinculados).
+3. Copia `apiUrl`, `idInstance` y `apiTokenInstance` en `WA_GREEN_URL`, `WA_GREEN_ID` y `WA_GREEN_TOKEN` del `.env`.
+4. No es un servicio oficial de WhatsApp: úsalo sólo para avisos al equipo, nunca para mensajes masivos.
+
+**Opción para probar gratis: CallMeBot (`WA_PROVIDER=callmebot`)**
+1. Cada profesional sigue las instrucciones de callmebot.com para obtener su clave (se envía un mensaje desde su WhatsApp).
+2. Pega esa clave en **Profesionales → Editar → Clave CallMeBot**.
+
+Sin `WA_PROVIDER`, los avisos son **simulados**: aparecen en la ventana negra y en el historial de la reserva.
+Con `WA_COPY_TO` puedes enviar una copia de cada aviso a otro número, por ejemplo el de la directora.
+
+## Respaldos automáticos de la base de datos
+Todas las reservas, clientas y pagos están en `data/db.json`. El servidor hace solo una copia por día en `data/respaldos/` (por ejemplo `db-2026-12-10.json`) y guarda las de los últimos 30 días (se cambia con `BACKUP_DAYS` en `.env`). Además guarda **una copia por mes en `data/respaldos/mensuales/` que no se borra nunca**.
+
+- **Si `db.json` se daña**, el servidor lo guarda aparte como `db-danado-....json` y arranca con el respaldo más reciente. Lo avisa en la ventana negra.
+- **Para volver a un día anterior**: detén el servidor, copia el respaldo de ese día sobre `data/db.json` y vuelve a iniciarlo.
+- Los respaldos quedan en el mismo disco que la base. Descarga además un respaldo desde el panel (Ajustes → Configuración) una vez por semana y guárdalo en otro lugar, por si falla el disco o el hosting.
+
 ## Correos automáticos
 Crea una cuenta gratuita en **resend.com**, verifica tu dominio y completa `RESEND_API_KEY` y `MAIL_FROM`. Sin esto, los correos quedan registrados como "simulado" en la sección **Correos** del panel.
 
@@ -111,7 +157,7 @@ PIN iniciales: directora **1234**, profesionales **2222** y **3333**. **Cámbial
 ## Archivos
 | Archivo | Para qué sirve |
 |---|---|
-| `server.js` | Servidor, base de datos, Webpay y Mercado Pago |
+| `server.js` | Servidor, base de datos, Webpay, Mercado Pago y avisos por WhatsApp |
 | `.env.example` | Plantilla de configuración (copiar como `.env`) |
 | `index.html` / `admin.html` | Sitio público y panel |
 | `css/styles.css` / `css/admin.css` | Diseño del sitio y del panel |

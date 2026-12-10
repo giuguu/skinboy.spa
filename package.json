@@ -2,12 +2,15 @@
   "name": "skinbody-spa",
   "version": "1.0.0",
   "private": true,
-  "description": "Sitio web, agenda online y pasarela de pago Mercado Pago de SkinBody Spa",
+  "description": "Sitio web, agenda online y pagos Webpay Plus (Transbank) y Mercado Pago de SkinBody Spa",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "transbank-sdk": "^6.1.1"
   }
 }

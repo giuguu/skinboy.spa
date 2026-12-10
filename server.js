@@ -1,6 +1,7 @@
 /* =====================================================================
-   SkinBody Spa — SERVIDOR + PASARELA DE PAGO MERCADO PAGO
+   SkinBody Spa — SERVIDOR + PAGOS WEBPAY PLUS / MERCADO PAGO
    ---------------------------------------------------------------------
+   Instalar:  npm install           (una vez: instala el SDK de Transbank)
    Iniciar:   node server.js        (requiere Node.js 18 o superior)
    Configurar: copiar .env.example a .env y completar los valores.
 
@@ -14,9 +15,10 @@
      liberar la hora).
    - Bloquea la hora mientras la clienta paga y la libera si no paga.
    - Envía correos de confirmación y recordatorio (Resend, opcional).
-   Sin dependencias externas: sólo módulos incluidos en Node.js.
+   Única dependencia externa: transbank-sdk (SDK oficial de Transbank).
    ===================================================================== */
 "use strict";
+const { WebpayPlus, Options, Environment, IntegrationCommerceCodes, IntegrationApiKeys } = require("transbank-sdk");
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -41,19 +43,20 @@ const BASE_URL = (!process.env.BASE_URL || /tu-dominio/.test(process.env.BASE_UR
 const IS_LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(BASE_URL);
 const MP_TOKEN = process.env.MP_ACCESS_TOKEN || "";
 const MP_SECRET = process.env.MP_WEBHOOK_SECRET || "";
-/* Webpay Plus (Transbank). Sin credenciales propias se usa el AMBIENTE DE
-   INTEGRACIÓN con las credenciales públicas de prueba de Transbank. */
+/* Webpay Plus (Transbank), con el SDK oficial. Credenciales SOLO en .env.
+   - WEBPAY_ENV=integration (por defecto): si no hay credenciales propias se usan
+     las de prueba que trae el SDK (IntegrationCommerceCodes.WEBPAY_PLUS /
+     IntegrationApiKeys.WEBPAY) contra Environment.Integration.
+   - WEBPAY_ENV=production: exige WEBPAY_COMMERCE_CODE y WEBPAY_API_KEY propios. */
 const WP_ENV = (process.env.WEBPAY_ENV || "integration").toLowerCase() === "production" ? "production" : "integration";
-const WP_CODE = process.env.WEBPAY_COMMERCE_CODE || (WP_ENV === "integration" ? "597055555532" : "");
-const WP_KEY = process.env.WEBPAY_API_KEY || (WP_ENV === "integration" ? "579B532A7440BB0C9079DED94D31EA1615BACEB56610332264630D42D0A36B1C" : "");
+const WP_CODE = process.env.WEBPAY_COMMERCE_CODE || (WP_ENV === "integration" ? IntegrationCommerceCodes.WEBPAY_PLUS : "");
+const WP_KEY = process.env.WEBPAY_API_KEY || (WP_ENV === "integration" ? IntegrationApiKeys.WEBPAY : "");
 const MP_LIVE = !!MP_TOKEN && !/^TEST-/.test(MP_TOKEN);
 /* El ambiente de PRUEBAS de Webpay se apaga solo cuando hay un cobro real
    configurado: así nadie puede "pagar" con tarjetas de prueba y quedar confirmada. */
 const WP_ON = (process.env.WEBPAY_ENABLED || "true") !== "false" && !!WP_CODE && !!WP_KEY && (WP_ENV === "production" || !MP_LIVE);
 const LIVE = (WP_ON && WP_ENV === "production") || MP_LIVE;          // se cobra dinero real
-/* la simulación (sin pasarela) sólo se permite en tu propio computador */
-const SIM_OK = !MP_TOKEN && !WP_ON && IS_LOCAL;
-const WP_HOST = WP_ENV === "production" ? "https://webpay3g.transbank.cl" : "https://webpay3gint.transbank.cl";
+const webpayTx = () => new WebpayPlus.Transaction(new Options(WP_CODE, WP_KEY, WP_ENV === "production" ? Environment.Production : Environment.Integration));
 const RESEND_KEY = process.env.RESEND_API_KEY || "";
 const MAIL_FROM = process.env.MAIL_FROM || "SkinBody Spa <onboarding@resend.dev>";
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, "data");
@@ -80,9 +83,43 @@ function normalize(d) {
   d.settings = Object.assign({}, ctx.DEFAULT_DATA.settings, d.settings);
   return d;
 }
+/* ---------- respaldos automáticos ----------
+   Una copia por día en DATA_DIR/respaldos (db-AAAA-MM-DD.json); se guardan los
+   últimos BACKUP_DAYS días (30 por defecto). Además, una copia por mes en
+   DATA_DIR/respaldos/mensuales que no se borra nunca. Si db.json se daña, el servidor
+   arranca con el respaldo más reciente y guarda el archivo dañado aparte. */
+const BACKUP_DIR = path.join(DATA_DIR, "respaldos");
+const BACKUP_DAYS = Math.max(1, Number(process.env.BACKUP_DAYS) || 30);
+const backupFiles = () => fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR).filter(f => /^db-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort() : [];
+function backupDB() {
+  try {
+    if (!fs.existsSync(DB_FILE)) return;
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const name = `db-${todayStr()}.json`, dest = path.join(BACKUP_DIR, name);
+    if (!fs.existsSync(dest)) {
+      JSON.parse(fs.readFileSync(DB_FILE, "utf8"));   // sólo se respalda un archivo válido
+      fs.copyFileSync(DB_FILE, dest);
+      console.log(`  Respaldo diario guardado: respaldos/${name}`);
+    }
+    // copia mensual permanente (no se borra nunca): respaldos/mensuales/db-AAAA-MM.json
+    const MONTHLY = path.join(BACKUP_DIR, "mensuales"), mName = `db-${todayStr().slice(0, 7)}.json`;
+    fs.mkdirSync(MONTHLY, { recursive: true });
+    if (!fs.existsSync(path.join(MONTHLY, mName))) { fs.copyFileSync(dest, path.join(MONTHLY, mName)); console.log(`  Respaldo mensual guardado: respaldos/mensuales/${mName}`); }
+    const all = backupFiles();
+    for (const f of all.slice(0, Math.max(0, all.length - BACKUP_DAYS))) fs.unlinkSync(path.join(BACKUP_DIR, f));
+  } catch (e) { console.error("[respaldo]", e.message); }
+}
+function readDBFile(f) { const j = JSON.parse(fs.readFileSync(f, "utf8")); if (!j || !j.data) throw new Error("sin datos"); return j; }
 function loadDB() {
   if (fs.existsSync(DB_FILE)) {
-    const j = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+    let j;
+    try { j = readDBFile(DB_FILE); }
+    catch (e) {
+      const bad = path.join(DATA_DIR, `db-danado-${Date.now()}.json`);
+      fs.copyFileSync(DB_FILE, bad);
+      for (const f of backupFiles().reverse()) { try { j = readDBFile(path.join(BACKUP_DIR, f)); console.error(`\n  ⚠ db.json estaba dañado (se guardó como ${path.basename(bad)}). Se recuperó el respaldo ${f}.`); fs.writeFileSync(DB_FILE, JSON.stringify(j)); break; } catch (e2) {} }
+      if (!j) throw new Error(`db.json está dañado y no hay respaldos válidos. El archivo dañado se guardó como ${path.basename(bad)}.`);
+    }
     SB.data = normalize(j.data); rev = j.rev || 1;
   } else {
     SB.data = normalize(JSON.parse(JSON.stringify(ctx.DEFAULT_DATA)));
@@ -99,6 +136,8 @@ SB.mode = "server";
 SB.onSave = () => { rev++; clearTimeout(writeTimer); writeTimer = setTimeout(writeNow, 200); };
 SB.onNotify = n => { sendMail(n); };
 loadDB();
+backupDB();
+setInterval(backupDB, 3600000);   // revisa cada hora si ya se hizo el respaldo del día
 
 /* ---------- correos ---------- */
 function mailHtml(n) {
@@ -120,6 +159,108 @@ async function sendMail(n) {
   } catch (e) { n.delivery = "error de conexión"; }
   SB.save();
 }
+
+/* ---------- avisos por WhatsApp a la profesional ----------
+   Cada reserva confirmada (pagada en la web o creada en el panel) avisa al
+   WhatsApp de la profesional que la atiende (campo "WhatsApp" en Profesionales).
+   WA_PROVIDER=meta      -> API oficial de WhatsApp Business (Meta), con plantilla aprobada
+   WA_PROVIDER=callmebot -> CallMeBot (gratis, para probar; cada profesional activa su clave)
+   sin WA_PROVIDER       -> aviso simulado: queda en la consola y en el historial de la reserva */
+const WA_PROVIDER = (process.env.WA_PROVIDER || "").toLowerCase();
+const WA_TOKEN = process.env.WA_TOKEN || "";
+const WA_PHONE_ID = process.env.WA_PHONE_ID || "";
+const WA_TEMPLATE = process.env.WA_TEMPLATE || "nueva_reserva";
+const WA_TEMPLATE_LANG = process.env.WA_TEMPLATE_LANG || "es";
+const WA_API_VERSION = process.env.WA_API_VERSION || "v23.0";
+const WA_COPY_TO = process.env.WA_COPY_TO || "";
+const WA_GREEN_URL = (process.env.WA_GREEN_URL || "https://api.green-api.com").replace(/\/+$/, "");
+const WA_GREEN_ID = process.env.WA_GREEN_ID || "";
+const WA_GREEN_TOKEN = process.env.WA_GREEN_TOKEN || "";
+const WA_ON = WA_PROVIDER === "meta" ? !!(WA_TOKEN && WA_PHONE_ID)
+  : WA_PROVIDER === "greenapi" ? !!(WA_GREEN_ID && WA_GREEN_TOKEN)
+  : WA_PROVIDER === "callmebot";
+const WA_FILE = path.join(DATA_DIR, "whatsapp-avisos.json");
+let waSent = null, waBusy = false, waTimer = null;
+
+/* número chileno a formato internacional sin "+": 9 1234 5678 -> 56912345678 */
+function waNumber(v) {
+  let d = String(v || "").replace(/\D/g, "");
+  if (d.length === 9 && d.startsWith("9")) d = "56" + d;
+  else if (d.length === 8) d = "569" + d;
+  return d.length >= 10 ? d : "";
+}
+function waSave() { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(WA_FILE, JSON.stringify([...waSent])); }
+function waLoad() {
+  try { waSent = new Set(JSON.parse(fs.readFileSync(WA_FILE, "utf8"))); }
+  catch (e) {
+    // primera vez: las reservas que ya existían no se avisan
+    waSent = new Set(SB.data.bookings.filter(b => b.status === "confirmed").map(b => b.id));
+    waSave();
+  }
+}
+/* datos del mensaje, en el orden de la plantilla {{1}}...{{6}} */
+function waParams(b) {
+  const sv = SB.service(b.serviceId), br = SB.branch(b.branchId);
+  return [b.clientName || "Clienta", b.phone || "sin teléfono", (sv && sv.name) || "Servicio", fmtDate(b.date), b.start, (br && br.name) || ""];
+}
+function waText(b) {
+  const [cl, tel, sv, fe, ho, br] = waParams(b);
+  return `Nueva reserva en SkinBody Spa\nClienta: ${cl} (${tel})\nServicio: ${sv}\nDía: ${fe} a las ${ho} hrs\nSucursal: ${br}\nCódigo: ${b.code}`;
+}
+async function waSend(pro, to, b) {
+  if (!WA_ON) { console.log(`[whatsapp simulado] +${to} · ${waText(b).replace(/\n/g, " · ")}`); return "simulado"; }
+  if (WA_PROVIDER === "meta") {
+    const r = await fetch(`https://graph.facebook.com/${WA_API_VERSION}/${WA_PHONE_ID}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp", to, type: "template",
+        template: { name: WA_TEMPLATE, language: { code: WA_TEMPLATE_LANG },
+          components: [{ type: "body", parameters: waParams(b).map(t => ({ type: "text", text: String(t) })) }] }
+      })
+    });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(`Meta ${r.status}${j.error && j.error.message ? ": " + j.error.message : ""}`); }
+    return "enviado";
+  }
+  if (WA_PROVIDER === "greenapi") {
+    // GREEN-API: envía desde el WhatsApp del spa vinculado con código QR
+    const r = await fetch(`${WA_GREEN_URL}/waInstance${WA_GREEN_ID}/sendMessage/${WA_GREEN_TOKEN}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chatId: `${to}@c.us`, message: waText(b) })
+    });
+    if (!r.ok) { const t = await r.text().catch(() => ""); throw new Error(`GREEN-API ${r.status}${r.status === 466 ? ": se superó el límite de 3 chats del plan gratis" : t ? ": " + t.slice(0, 120) : ""}`); }
+    return "enviado";
+  }
+  // CallMeBot: cada número tiene su propia clave
+  const key = pro && to === waNumber(pro.whatsapp) ? pro.whatsappKey : process.env.WA_COPY_KEY;
+  if (!key) throw new Error("falta la clave de CallMeBot de este número");
+  const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${to}&apikey=${encodeURIComponent(key)}&text=${encodeURIComponent(waText(b))}`);
+  if (!r.ok) throw new Error(`CallMeBot ${r.status}`);
+  return "enviado";
+}
+async function waScan() {
+  if (waBusy) return;
+  waBusy = true;
+  let changed = false;
+  try {
+    if (!waSent) waLoad();
+    const today = todayStr();
+    for (const b of SB.data.bookings) {
+      if (b.status !== "confirmed" || waSent.has(b.id) || b.date < today) continue;
+      waSent.add(b.id); waSave(); changed = true;
+      const pro = SB.pro(b.proId);
+      const targets = [...new Set([waNumber(pro && pro.whatsapp), waNumber(WA_COPY_TO)].filter(Boolean))];
+      if (!targets.length) { b.log.push({ at: Date.now(), text: `Aviso por WhatsApp no enviado: ${(pro && pro.name) || "la profesional"} no tiene WhatsApp registrado.` }); continue; }
+      for (const to of targets) {
+        try { const st = await waSend(pro, to, b); b.log.push({ at: Date.now(), text: `Aviso de la reserva por WhatsApp ${st} a +${to}.` }); }
+        catch (e) { console.error("[whatsapp]", e.message); b.log.push({ at: Date.now(), text: `No se pudo enviar el aviso por WhatsApp a +${to} (${e.message}).` }); }
+      }
+    }
+  } catch (e) { console.error("[whatsapp]", e.message); }
+  finally { waBusy = false; if (changed) SB.save(); }
+}
+{ const save = SB.onSave; SB.onSave = () => { save(); clearTimeout(waTimer); waTimer = setTimeout(waScan, 500); }; }
+setTimeout(waScan, 2000);
 
 /* ---------- Mercado Pago ---------- */
 async function mp(method, p, body) {
@@ -209,33 +350,25 @@ function validSignature(req, dataId) {
   return h.length === parts.v1.length && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(parts.v1));
 }
 
-/* ---------- Webpay Plus (Transbank) ---------- */
-async function tbk(method, p, body) {
-  const r = await fetch(WP_HOST + "/rswebpaytransaction/api/webpay/v1.2" + p, {
-    method,
-    headers: { "Tbk-Api-Key-Id": WP_CODE, "Tbk-Api-Key-Secret": WP_KEY, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Webpay ${r.status}: ${j.error_message || JSON.stringify(j)}`);
-  return j;
-}
+/* ---------- Webpay Plus (Transbank, SDK oficial transbank-sdk) ---------- */
 const WP_TYPES = { VD: "Débito", VN: "Crédito", VC: "Crédito en cuotas", SI: "Crédito 3 cuotas sin interés", S2: "Crédito 2 cuotas sin interés", NC: "Crédito cuotas sin interés", VP: "Prepago" };
+/* Transaction.create(buy_order, session_id, amount, return_url) → { token, url } */
 async function webpayCreate(b) {
-  const buyOrder = (b.code + Date.now().toString(36).toUpperCase()).slice(0, 26);
-  const r = await tbk("POST", "/transactions", { buy_order: buyOrder, session_id: b.id, amount: Math.round(Number(b.deposit)), return_url: `${BASE_URL}/api/webpay/return` });
-  b.webpay = { token: r.token, buyOrder, createdAt: Date.now() };
-  b.log.push({ at: Date.now(), text: "La clienta inició el pago con Webpay" });
+  const buyOrder = (b.code + Date.now().toString(36).toUpperCase()).replace(/[^\w]/g, "").slice(0, 26);
+  const amount = Math.round(Number(b.deposit));
+  const r = await webpayTx().create(buyOrder, b.id.slice(0, 61), amount, `${BASE_URL}/api/webpay/return`);
+  b.webpay = { token: r.token, buyOrder, amount, createdAt: Date.now() };
+  b.log.push({ at: Date.now(), text: `La clienta inició el pago con Webpay (orden ${buyOrder})` });
   SB.save();
   return r;
 }
-/* Confirma (commit) la transacción con Transbank. Devuelve true si fue aprobada. */
+/* Transaction.commit(token). Aprobado SOLO si status == "AUTHORIZED" y response_code == 0. */
 async function webpayCommit(b) {
   if (b.webpay.committed) return !!b.webpay.approved;
-  const r = await tbk("PUT", `/transactions/${b.webpay.token}`);
-  const ok = r.response_code === 0 && r.status === "AUTHORIZED";
+  const r = await webpayTx().commit(b.webpay.token);
+  const ok = r.status === "AUTHORIZED" && r.response_code === 0;
   const card = r.card_detail && r.card_detail.card_number;
-  b.webpay = Object.assign(b.webpay, { committed: true, approved: ok, status: r.status, responseCode: r.response_code, authorizationCode: r.authorization_code, paymentType: r.payment_type_code, installments: r.installments_number, card });
+  b.webpay = Object.assign(b.webpay, { committed: true, approved: ok, status: r.status, responseCode: r.response_code, authorizationCode: r.authorization_code, paymentType: r.payment_type_code, installments: r.installments_number, card, amount: r.amount ?? b.webpay.amount });
   if (ok) {
     settle(b, { ref: `WP-${r.buy_order}-${r.authorization_code}`, amount: r.amount, currency: "CLP", method: `Webpay · ${WP_TYPES[r.payment_type_code] || "Tarjeta"}${card ? " ****" + card : ""}` });
   } else {
@@ -272,12 +405,13 @@ setInterval(tick, 20000);
 
 /* ---------- vistas de datos ---------- */
 const ACTIVE = b => b.status === "confirmed" || b.status === "completed" || (b.status === "pending" && b.holdUntil > Date.now());
-const pubBooking = b => b && ({ id: b.id, code: b.code, status: b.status, serviceId: b.serviceId, proId: b.proId, branchId: b.branchId, date: b.date, start: b.start, end: b.end, price: b.price, paid: b.paid, deposit: b.deposit, holdUntil: b.holdUntil, clientName: b.clientName, email: b.email });
+const pubBooking = b => b && ({ id: b.id, code: b.code, status: b.status, serviceId: b.serviceId, proId: b.proId, branchId: b.branchId, date: b.date, start: b.start, end: b.end, price: b.price, paid: b.paid, deposit: b.deposit, holdUntil: b.holdUntil, clientName: b.clientName, email: b.email,
+  webpay: b.webpay ? { buyOrder: b.webpay.buyOrder, amount: b.webpay.amount ?? b.deposit, status: b.webpay.status || null, approved: !!b.webpay.approved, authorizationCode: b.webpay.authorizationCode || null, paymentType: WP_TYPES[b.webpay.paymentType] || null, card: b.webpay.card || null } : null });
 const slimBooking = b => ({ id: b.id, branchId: b.branchId, proId: b.proId, date: b.date, start: b.start, end: b.end, status: b.status, holdUntil: b.holdUntil, clientName: "", phone: "", email: "", serviceId: b.serviceId, price: 0, paid: 0, deposit: 0, payments: [], log: [] });
 function publicData() {
   const d = SB.data, from = addDays(todayStr(), -1);
   return Object.assign({}, d, {
-    professionals: d.professionals.map(({ pin, ...p }) => p),
+    professionals: d.professionals.map(({ pin, whatsapp, whatsappKey, ...p }) => p),
     reviews: d.reviews.filter(r => r.approved),
     bookings: d.bookings.filter(b => ACTIVE(b) && b.date >= from).map(slimBooking),
     blocks: d.blocks.filter(k => k.date >= from),
@@ -288,7 +422,7 @@ function dataFor(user) {
   if (user.role === "admin") return SB.data;
   const d = SB.data;
   return Object.assign({}, d, {
-    professionals: d.professionals.map(({ pin, ...p }) => p),
+    professionals: d.professionals.map(({ pin, whatsappKey, ...p }) => p),
     bookings: d.bookings.filter(b => b.proId === user.id || ACTIVE(b)).map(b => b.proId === user.id ? b : slimBooking(b)),
     clients: [], notifications: []
   });
@@ -388,12 +522,12 @@ async function route(req, res) {
   if (!p.startsWith("/api/")) return m === "GET" || m === "HEAD" ? serveStatic(req, res, p) : send(res, 405, { error: "Método no permitido" });
 
   /* ----- públicos ----- */
-  if (p === "/api/ping") return send(res, 200, { ok: true, mp: !!MP_TOKEN, mpLive: MP_LIVE, webpay: WP_ON, webpayEnv: WP_ENV, live: LIVE, simulated: SIM_OK });
+  if (p === "/api/ping") return send(res, 200, { ok: true, mp: !!MP_TOKEN, mpLive: MP_LIVE, webpay: WP_ON, webpayEnv: WP_ENV, live: LIVE });
   if (p === "/api/public" && m === "GET") { SB.housekeeping(); return send(res, 200, { rev, data: publicData() }); }
 
   if (p === "/api/hold" && m === "POST") {
     if (limited("hold:" + clientIp(req), 20, 10 * 60000)) return send(res, 429, { error: "Demasiados intentos. Espera unos minutos." });
-    if (!WP_ON && !MP_TOKEN && !SIM_OK) return send(res, 503, { error: "El pago online no está disponible en este momento. Escríbenos por WhatsApp para agendar." });
+    if (!WP_ON && !MP_TOKEN) return send(res, 503, { error: "El pago online no está disponible en este momento. Escríbenos por WhatsApp para agendar." });
     const { json: q } = await readBody(req, 20000);
     const sv = SB.service(q.serviceId), br = SB.branch(q.branchId);
     const name = String(q.name || "").trim(), phone = String(q.phone || "").trim(), email = String(q.email || "").trim().toLowerCase();
@@ -404,7 +538,7 @@ async function route(req, res) {
     SB.housekeeping();
     const r = SB.createHold({ branchId: br.id, serviceId: sv.id, proId: q.proId, date: q.date, start: q.start, name, phone, email });
     if (r.error) return send(res, 409, { error: r.error });
-    return send(res, 200, { booking: pubBooking(r.booking), methods: { webpay: WP_ON, mp: !!MP_TOKEN, simulated: SIM_OK } });
+    return send(res, 200, { booking: pubBooking(r.booking), methods: { webpay: WP_ON, mp: !!MP_TOKEN } });
   }
 
   let mm;
@@ -429,7 +563,10 @@ async function route(req, res) {
     }
   }
 
-  /* regreso desde Webpay (Transbank envía token_ws, o TBK_TOKEN si la clienta anuló) */
+  /* return_url de Webpay. Transbank vuelve aquí (POST, o GET):
+     - sólo token_ws          → pago terminado: commit y se revisa status/response_code
+     - TBK_TOKEN (± token_ws) → la clienta anuló el pago (o hubo error en el formulario)
+     - sólo TBK_ID_SESION     → se acabó el tiempo en el formulario de Webpay */
   if (p === "/api/webpay/return" && (m === "GET" || m === "POST")) {
     let q = url.searchParams;
     if (m === "POST") { const { raw } = await readBody(req, 20000); q = new URLSearchParams(raw); }
@@ -438,13 +575,18 @@ async function route(req, res) {
     if (tokenWs && !tbkToken) {
       b = SB.data.bookings.find(x => x.webpay && x.webpay.token === tokenWs);
       if (b) { try { estado = (await webpayCommit(b)) ? "aprobado" : "rechazado"; } catch (e) {
-        // 422 = la transacción no fue pagada (la clienta no terminó el formulario)
-        if (/Webpay 422/.test(e.message)) estado = "rechazado";
+        // 422 = Transbank no acepta el commit (no pagada, expirada o ya confirmada)
+        if (/status code 422/.test(e.message)) { estado = "rechazado"; Object.assign(b.webpay, { committed: true, approved: false, status: "NO_AUTORIZADO" }); SB.save(); }
         else { console.error("[webpay] commit:", e.message); estado = "error"; }
       } }
     } else {
       b = SB.data.bookings.find(x => x.webpay && (x.webpay.token === tbkToken || x.id === sess));
       estado = tbkToken ? "anulado" : "tiempo";
+      if (b && !b.webpay.committed) {
+        Object.assign(b.webpay, { committed: true, approved: false, status: tbkToken ? "ANULADO" : "TIEMPO_EXCEDIDO" });
+        b.log.push({ at: Date.now(), text: tbkToken ? "La clienta anuló el pago en Webpay." : "Se acabó el tiempo en el formulario de Webpay." });
+        SB.save();
+      }
     }
     res.writeHead(303, { Location: b ? `/?bk=${encodeURIComponent(b.id)}&medio=webpay&estado=${estado}` : `/?medio=webpay&estado=error` });
     return res.end();
@@ -463,12 +605,6 @@ async function route(req, res) {
     }
     SB.housekeeping();
     return send(res, 200, { booking: pubBooking(b), paymentStatus: payStatus });
-  }
-
-  if ((mm = p.match(/^\/api\/dev\/pay\/([\w-]+)$/)) && m === "POST") {
-    if (!SIM_OK) return send(res, 403, { error: "Simulación deshabilitada" });
-    const r = SB.confirmPayment(mm[1], url.searchParams.get("via") === "mp" ? "Mercado Pago (simulado)" : "Webpay (simulado)", "SIM-" + Date.now());
-    return r.error ? send(res, 409, { error: r.error }) : send(res, 200, { booking: pubBooking(r.booking) });
   }
 
   if (p === "/api/mp/webhook" && m === "POST") {
@@ -539,7 +675,8 @@ http.createServer((req, res) => {
   if (MP_TOKEN && !BASE_URL.startsWith("https://")) console.log("  Aviso: BASE_URL no es https, así que Mercado Pago no podrá enviar avisos (webhook). La confirmación se hará al volver al sitio.");
   if (WP_ENV === "production" && !WP_ON && (process.env.WEBPAY_ENABLED || "true") !== "false") console.log("  ⚠ WEBPAY_ENV=production pero faltan WEBPAY_COMMERCE_CODE o WEBPAY_API_KEY en .env: Webpay quedó apagado.");
   if (MP_LIVE && WP_ENV !== "production" && (process.env.WEBPAY_ENABLED || "true") !== "false") console.log("  Webpay de PRUEBAS se apagó porque Mercado Pago cobra dinero real.");
-  console.log(LIVE ? "\n  ███ COBRANDO DINERO REAL ███" : SIM_OK ? "\n  Pagos SIMULADOS (sólo para probar en este computador)" : "\n  Modo de PRUEBAS: no se cobra dinero real");
+  console.log(LIVE ? "\n  ███ COBRANDO DINERO REAL ███" : WP_ON || MP_TOKEN ? "\n  Modo de PRUEBAS: no se cobra dinero real" : "\n  ⚠ Ningún medio de pago activo: no se pueden tomar reservas online");
   if (LIVE && IS_LOCAL) console.log("  Aviso: el sitio sólo es accesible desde este computador (BASE_URL=localhost). Para que tus clientas paguen, publícalo en internet con https.");
+  console.log(WA_ON ? `  Avisos por WhatsApp: ACTIVOS (${WA_PROVIDER === "meta" ? "WhatsApp Business de Meta" : WA_PROVIDER === "greenapi" ? "GREEN-API" : "CallMeBot"})` : WA_PROVIDER === "meta" ? "  ⚠ WA_PROVIDER=meta pero faltan WA_TOKEN o WA_PHONE_ID: avisos por WhatsApp simulados" : WA_PROVIDER === "greenapi" ? "  ⚠ WA_PROVIDER=greenapi pero faltan WA_GREEN_ID o WA_GREEN_TOKEN: avisos por WhatsApp simulados" : "  Avisos por WhatsApp: simulados (configura WA_PROVIDER en .env para enviarlos)");
   console.log(RESEND_KEY ? "  Correos: ACTIVOS (Resend)\n" : "  Correos: simulados (agrega RESEND_API_KEY en .env para enviarlos)\n");
 });

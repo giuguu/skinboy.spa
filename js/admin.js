@@ -83,7 +83,7 @@ function renderLogin() {
           <label class="pin-field">PIN<input name="pin" type="password" inputmode="numeric" required autocomplete="current-password" placeholder="••••"></label>
           <button class="btn btn-primary btn-block" id="loginBtn">Ingresar</button>
           ${SB.mode === "local" ? `<p class="tiny muted center">PIN de prueba: administradora 1234 · profesionales 2222 / 3333</p>` : ""}
-          <a href="index.html" class="back-link">← Volver al sitio web</a>
+          <a href="index.html" class="back-link">Volver al sitio web</a>
         </form>
       </div>
     </div>`;
@@ -122,13 +122,12 @@ async function start() {
    ESTRUCTURA
    ===================================================================== */
 const MENU_ADMIN = [
-  ["Principal", [["resumen", "home", "Resumen"], ["agenda", "calendar", "Agenda"], ["disponibilidad", "clock", "Disponibilidad"]]],
-  ["Clientas y ventas", [["citas", "receipt", "Reservas y pagos"], ["clientas", "users", "Clientas"], ["resenas", "star", "Reseñas"]]],
-  ["Sitio web", [["servicios", "sparkle", "Servicios"], ["promociones", "tag", "Promociones"], ["galeria", "image", "Galería"], ["profesionales", "team", "Profesionales"]]],
-  ["Ajustes", [["sucursales", "pin", "Sucursales"], ["notificaciones", "mail", "Correos"], ["config", "gear", "Configuración"]]]
+  ["", [["resumen", "home", "Inicio"], ["agenda", "calendar", "Agenda"], ["citas", "receipt", "Reservas y pagos"], ["clientas", "users", "Clientas"]]],
+  ["Sitio web", [["servicios", "sparkle", "Servicios"], ["promociones", "tag", "Promociones"], ["galeria", "image", "Galería"], ["resenas", "star", "Reseñas"]], true],
+  ["Ajustes", [["profesionales", "team", "Profesionales"], ["disponibilidad", "clock", "Disponibilidad"], ["sucursales", "pin", "Sucursales"], ["notificaciones", "mail", "Correos"], ["config", "gear", "Configuración"]], true]
 ];
 const MENU_PRO = [["Mi trabajo", [["agenda", "calendar", "Mi agenda"], ["citas", "receipt", "Mis citas"]]]];
-const TITLES = { resumen: "Resumen", agenda: "Agenda", disponibilidad: "Disponibilidad", citas: "Reservas y pagos", clientas: "Clientas", servicios: "Servicios", promociones: "Promociones", galeria: "Galería", profesionales: "Profesionales", resenas: "Reseñas", sucursales: "Sucursales", notificaciones: "Correos", config: "Configuración" };
+const TITLES = { resumen: "Inicio", agenda: "Agenda", disponibilidad: "Disponibilidad", citas: "Reservas y pagos", clientas: "Clientas", servicios: "Servicios", promociones: "Promociones", galeria: "Galería", profesionales: "Profesionales", resenas: "Reseñas", sucursales: "Sucursales", notificaciones: "Correos", config: "Configuración" };
 
 function menuBadge(k) {
   if (k === "resenas") { const n = SB.data.reviews.filter(r => !r.approved).length; return n ? `<span class="badge-n">${n}</span>` : ""; }
@@ -142,7 +141,12 @@ function renderShell() {
       <aside class="sidebar" id="sidebar">
         <div class="sb-brand"><span class="logo-text light">SkinBody <em>Spa</em></span><small>Panel de gestión</small></div>
         <div class="sb-user">${avatar(USER)}<div><strong>${esc(USER.name)}</strong><small>${isAdmin() ? "Administradora" : "Profesional"}</small></div></div>
-        <nav>${menu.map(([g, items]) => `<p class="sb-group">${g}</p>` + items.map(([k, ic, l]) => `<button data-tab="${k}" class="${k === TAB ? "active" : ""}">${ico(ic)}<span>${l}</span>${menuBadge(k)}</button>`).join("")).join("")}</nav>
+        <nav>${menu.map(([g, items, fold]) => {
+          const btns = items.map(([k, ic, l]) => `<button data-tab="${k}" class="${k === TAB ? "active" : ""}">${ico(ic)}<span>${l}</span>${menuBadge(k)}</button>`).join("");
+          if (!fold) return (g ? `<p class="sb-group">${g}</p>` : "") + btns;
+          const open = items.some(([k]) => k === TAB), dot = items.some(([k]) => menuBadge(k)) ? '<i class="sb-dot"></i>' : "";
+          return `<details class="sb-fold"${open ? " open" : ""}><summary class="sb-group">${g}${dot}</summary>${btns}</details>`;
+        }).join("")}</nav>
         <div class="sb-bottom">
           <a href="index.html" target="_blank">${ico("external", 16)} Ver sitio web</a>
           <button id="logout">${ico("logout", 16)} Cerrar sesión</button>
@@ -179,6 +183,7 @@ function fieldHTML(f, v) {
   const n = f.name, val = v ?? "";
   const cls = f.full ? "full" : "";
   switch (f.type) {
+    case "heading": return `<p class="form-sec full">${f.label}</p>`;
     case "textarea": return `<label class="${cls || "full"}">${f.label}<textarea name="${n}" rows="${f.rows || 3}">${esc(val)}</textarea></label>`;
     case "lines": return `<label class="full">${f.label}<textarea name="${n}" rows="${f.rows || 4}" placeholder="Una línea por ítem">${esc((val || []).join("\n"))}</textarea></label>`;
     case "select": return `<label class="${cls}">${f.label}<select name="${n}">${f.options.map(o => { const [ov, ol] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(ov)}" ${String(ov) === String(val) ? "selected" : ""}>${esc(ol)}</option>`; }).join("")}</select></label>`;
@@ -210,6 +215,7 @@ function formModal({ title, fields, values = {}, onSave, onDelete, cls = "wide",
     e.preventDefault();
     const fd = new FormData(e.target), out = {};
     for (const f of fields) {
+      if (f.type === "heading") continue;
       if (f.type === "checks") out[f.name] = fd.getAll(f.name).map(x => f.numeric ? Number(x) : x);
       else if (f.type === "checkbox") out[f.name] = fd.get(f.name) === "on";
       else if (f.type === "lines") out[f.name] = String(fd.get(f.name) || "").split("\n").map(s => s.trim()).filter(Boolean);
@@ -222,17 +228,16 @@ function formModal({ title, fields, values = {}, onSave, onDelete, cls = "wide",
   if (onDelete) $("#gDel").onclick = () => { if (confirm("¿Eliminar definitivamente?")) { if (onDelete() === false) return; SB.save(); closeModal(); renderTab(); } };
 }
 
-/* estado de las pasarelas (Webpay y Mercado Pago) */
+/* estado de los medios de pago (Webpay y Mercado Pago) */
 function payStatus(short) {
-  if (SB.mode !== "remote") return `<div class="mp-status off"><span class="dot"></span>${short ? "Modo sin servidor (pagos simulados)" : "El sitio está abierto sin servidor: los pagos son simulados. Inicia el servidor (node server.js) para cobrar con Webpay y Mercado Pago."}</div>`;
-  const wp = !SB.wpEnabled ? ["off", short ? "Webpay desactivado" : "Webpay desactivado."]
-    : SB.wpEnv === "production" ? ["on", short ? "Webpay activo" : "Webpay Plus activo: los abonos se pagan con débito, crédito o prepago y llegan a la cuenta de la empresa."]
-    : ["sim", short ? "Webpay en ambiente de pruebas" : "Webpay Plus en AMBIENTE DE PRUEBAS de Transbank: funciona con tarjetas de prueba y no cobra dinero real. Para cobrar, agrega tu código de comercio y llave secreta en .env y pon WEBPAY_ENV=production."];
-  const mp = SB.mpEnabled ? [SB.mpLive ? "on" : "sim", SB.mpLive ? (short ? "Mercado Pago activo" : "Mercado Pago conectado: los abonos llegan directo a tu cuenta de Mercado Pago.") : (short ? "Mercado Pago de prueba" : "Mercado Pago con credenciales de PRUEBA (TEST-): no cobra dinero real.")]
-    : ["off", short ? "Mercado Pago sin configurar" : "Mercado Pago sin configurar (opcional): agrega MP_ACCESS_TOKEN en .env para ofrecerlo también."];
-  const head = SB.live ? `<div class="live-banner on">💰 <b>Cobrando dinero real.</b> Los abonos llegan a la cuenta de la empresa.</div>`
-    : `<div class="live-banner test">🧪 <b>Modo de pruebas:</b> todavía no se cobra dinero real.${short ? "" : " Para cobrar, agrega las credenciales de producción en el archivo .env (ver LEEME.md)."}</div>`;
-  return head + [wp, mp].map(([c, t]) => `<div class="mp-status ${c}"><span class="dot"></span>${t}</div>`).join("");
+  if (SB.mode !== "remote") return `<div class="pay-state"><div class="ps-row"><span class="ps-dot off"></span><span>Sin servidor: no se pueden recibir pagos</span></div>${short ? "" : `<p class="muted small">Abre el sitio con INICIAR-SITIO.bat para cobrar con Webpay y Mercado Pago.</p>`}</div>`;
+  const wp = !SB.wpEnabled ? ["off", "Webpay", "Desactivado"]
+    : SB.wpEnv === "production" ? ["on", "Webpay", "Activo"] : ["test", "Webpay", "Modo de prueba"];
+  const mp = SB.mpEnabled ? [SB.mpLive ? "on" : "test", "Mercado Pago", SB.mpLive ? "Activo" : "Modo de prueba"] : ["off", "Mercado Pago", "No configurado"];
+  return `<div class="pay-state">
+    ${[wp, mp].map(([c, n, t]) => `<div class="ps-row"><span class="ps-dot ${c}"></span><span>${n}</span><span class="ps-val ${c}">${t}</span></div>`).join("")}
+    ${short ? "" : `<p class="muted small">${SB.live ? "Se están cobrando abonos reales." : "Aún no se cobra dinero real. Para activar los cobros, agrega las credenciales de producción en el archivo .env del servidor (ver LEEME.md)."}</p>`}
+  </div>`;
 }
 
 /* =====================================================================
@@ -244,69 +249,55 @@ function tResumen() {
   const upcoming = act.filter(b => b.date >= t && b.status === "confirmed").sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   const month = t.slice(0, 7);
   const abonosMes = SB.data.bookings.filter(b => b.date.startsWith(month)).reduce((a, b) => a + b.payments.filter(p => p.type === "Abono").reduce((x, p) => x + p.amount, 0), 0);
-  const cobradoMes = SB.data.bookings.filter(b => b.date.startsWith(month)).reduce((a, b) => a + b.paid, 0);
   const saldo = upcoming.reduce((a, b) => a + Math.max(0, b.price - b.paid), 0);
   const pendRev = SB.data.reviews.filter(r => !r.approved).length;
   const conflicts = SB.data.bookings.filter(b => b.status === "paid_conflict");
   const waiting = SB.data.bookings.filter(b => b.status === "pending" && b.holdUntil > Date.now()).length;
-  const d = new Date();
   const alerts = [
-    conflicts.length ? `<button class="alert-item warn" data-goto="citas">${ico("alert")}<span><strong>${conflicts.length} pago(s) sin horario</strong><small>Pagaron tarde y el horario ya estaba tomado. Reagenda o devuelve el abono.</small></span></button>` : "",
-    pendRev ? `<button class="alert-item" data-goto="resenas">${ico("star")}<span><strong>${pendRev} reseña(s) por revisar</strong><small>Apruébalas para que aparezcan en el sitio.</small></span></button>` : "",
-    waiting ? `<div class="alert-item info">${ico("clock")}<span><strong>${waiting} horario(s) esperando pago</strong><small>Se liberan solos si la clienta no paga.</small></span></div>` : ""
+    conflicts.length ? `<button class="alert-item warn" data-goto="citas">${ico("alert")}<span><strong>${conflicts.length} pago${conflicts.length > 1 ? "s" : ""} sin horario</strong><small>Reagenda o devuelve el abono.</small></span></button>` : "",
+    pendRev ? `<button class="alert-item" data-goto="resenas">${ico("star")}<span><strong>${pendRev} reseña${pendRev > 1 ? "s" : ""} por revisar</strong><small>Apruébalas para publicarlas.</small></span></button>` : "",
+    waiting ? `<div class="alert-item info">${ico("clock")}<span><strong>${waiting} horario${waiting > 1 ? "s" : ""} esperando pago</strong><small>Se liberan solos si no se paga.</small></span></div>` : ""
   ].join("");
-  $("#main").innerHTML = pageTop("Resumen") + `
-    <section class="welcome">
-      ${imgTag(SB.s.heroImage, "")}
-      <div class="welcome-txt">
-        <p class="eyebrow light">${DAYS[d.getDay()]} ${d.getDate()} de ${MONTHS[d.getMonth()].toLowerCase()}</p>
-        <h2>Hola, ${esc(USER.name.split(" ")[0])} ✨</h2>
-        <p>${today.length ? `Hoy tienes <strong>${today.length} cita${today.length > 1 ? "s" : ""}</strong> agendada${today.length > 1 ? "s" : ""}.` : "Hoy no hay citas agendadas."} ${upcoming.length ? `En total hay ${upcoming.length} próximas citas.` : ""}</p>
-        <div class="welcome-actions">
-          <button class="btn btn-light btn-sm" id="qaNew">${ico("plus", 16)} Nueva reserva</button>
-          <button class="btn btn-ghost-light btn-sm" id="qaBlock">${ico("lock", 16)} Bloquear horas</button>
-          <button class="btn btn-ghost-light btn-sm" data-goto="agenda">${ico("calendar", 16)} Ver agenda</button>
-        </div>
-      </div>
-    </section>
-    <div class="stats">
-      ${statCard("calendar", "Citas hoy", today.length, "c1")}
-      ${statCard("clock", "Próximas citas", upcoming.length, "c2")}
-      ${statCard("card", "Abonos del mes", money(abonosMes), "c3")}
-      ${statCard("money", "Saldo por cobrar", money(saldo), "c4")}
-      ${statCard("users", "Clientas", SB.data.clients.length, "c5")}
-    </div>
-    <div class="dash-grid">
-      <div class="card">
-        <div class="card-head"><h3>Citas de hoy</h3><button class="link-btn" data-goto="agenda">Ver agenda →</button></div>
+  const next = upcoming.filter(b => b.date > t).slice(0, 5);
+  const todayCard = `<div class="card">
+        <div class="card-head"><h3>Citas de hoy</h3><button class="link-btn" data-goto="agenda">Ver agenda</button></div>
         ${today.length ? `<div class="timeline">${today.map(b => `
           <button class="tl-item" data-bk="${b.id}">
             <span class="tl-time">${b.start}<small>${b.end}</small></span>
-            <span class="tl-dot ${b.status}"></span>
             <span class="tl-body"><strong>${esc(b.clientName)}</strong><small>${esc(SB.service(b.serviceId)?.name || "")} · ${esc(SB.pro(b.proId)?.name || "")}</small></span>
             <span class="chip">${esc(SB.branch(b.branchId)?.name)}</span>
           </button>`).join("")}</div>`
-        : `<div class="empty">${ico("calendar", 34)}<p>No hay citas para hoy.</p></div>`}
-      </div>
-      <div class="dash-side">
-        <div class="card">
-          <h3>Pagos del mes</h3>
-          <div class="money-row"><span>Total cobrado</span><strong>${money(cobradoMes)}</strong></div>
-          <div class="money-row"><span>Abonos online</span><strong>${money(abonosMes)}</strong></div>
-          <div class="money-row"><span>Saldo por cobrar (próximas)</span><strong>${money(saldo)}</strong></div>
-          ${payStatus(true)}
-        </div>
-        <div class="card"><h3>Pendientes</h3>${alerts || `<div class="empty small">${ico("sparkle", 28)}<p>Todo al día 🎉</p></div>`}</div>
-      </div>
+        : `<div class="empty"><p>No hay citas para hoy.</p></div>`}
+      </div>`;
+  $("#main").innerHTML = pageTop("Inicio", `
+      <button class="btn btn-outline btn-sm" id="qaBlock">${ico("lock", 16)} Bloquear horas</button>
+      <button class="btn btn-primary btn-sm" id="qaNew">${ico("plus", 16)} Nueva reserva</button>`) + `
+    <p class="greeting">Hola, ${esc(USER.name.split(" ")[0])}. ${today.length ? `Hoy tienes <strong>${today.length} cita${today.length > 1 ? "s" : ""}</strong>.` : "Hoy no tienes citas."}</p>
+    <div class="stats stats-3">
+      ${statCard("Citas hoy", today.length)}
+      ${statCard("Próximas citas", upcoming.length)}
+      ${statCard("Abonos del mes", money(abonosMes))}
     </div>
-    <div class="card"><div class="card-head"><h3>Próximas citas</h3><button class="link-btn" data-goto="citas">Ver todas →</button></div>${bookingTable(upcoming.slice(0, 12))}</div>`;
+    ${alerts ? `<div class="card card-alerts"><h3>Requiere tu atención</h3><div class="alerts-row">${alerts}</div></div>` : ""}
+    <div class="dash-grid">
+      ${todayCard}
+      <div class="card">
+        <div class="card-head"><h3>Próximos días</h3><button class="link-btn" data-goto="citas">Ver todas</button></div>
+        ${next.length ? `<div class="timeline">${next.map(b => `
+          <button class="tl-item" data-bk="${b.id}">
+            <span class="tl-time">${b.start}<small>${(d => DAYS[d.getDay()].slice(0, 3) + " " + d.getDate() + " " + MONTHS[d.getMonth()].slice(0, 3).toLowerCase())(new Date(b.date + "T12:00:00"))}</small></span>
+            <span class="tl-body"><strong>${esc(b.clientName)}</strong><small>${esc(SB.service(b.serviceId)?.name || "")} · ${esc(SB.pro(b.proId)?.name || "")}</small></span>
+          </button>`).join("")}</div>`
+        : `<div class="empty"><p>No hay citas en los próximos días.</p></div>`}
+      </div>
+    </div>`;
   bindBookingTable();
   $$("[data-goto]").forEach(b => b.onclick = () => { TAB = b.dataset.goto; renderShell(); });
   $("#qaNew").onclick = () => newBookingModal({ branchId: view.branch, date: todayStr() });
   $("#qaBlock").onclick = () => blockModal({ branchId: view.branch, date: todayStr() });
 }
-function statCard(ic, label, value, cls) {
-  return `<div class="stat ${cls}"><span class="stat-ico">${ico(ic, 20)}</span><div><small>${label}</small><strong>${value}</strong></div></div>`;
+function statCard(label, value) {
+  return `<div class="stat"><small>${label}</small><strong>${value}</strong></div>`;
 }
 
 function bookingTable(list, cols = { branch: true }) {
@@ -359,7 +350,7 @@ function tAgenda() {
       });
       blocks.filter(k => (!k.proId || k.proId === p.id) && t2m(k.start) >= t && t2m(k.start) < t + step).forEach(k => {
         const h = (t2m(k.end) - t2m(k.start)) / step * H - 4;
-        evs += `<div class="ev block" style="height:${h}px" data-blk="${k.id}"><strong>🔒 ${k.start}–${k.end}</strong>${esc(k.reason || (k.proId ? "Bloqueado" : "Box bloqueado"))}</div>`;
+        evs += `<div class="ev block" style="height:${h}px" data-blk="${k.id}"><strong>${k.start}–${k.end}</strong>${esc(k.reason || (k.proId ? "Bloqueado" : "Box bloqueado"))}</div>`;
       });
       grid += `<div class="cell ${off ? "off" : ""}" data-pro="${p.id}" data-t="${m2t(t)}">${evs}</div>`;
     }
@@ -368,9 +359,9 @@ function tAgenda() {
       <select id="agBranch">${branchOpts(br.id, branches)}</select>
       <button class="icon-btn" id="agPrev">‹</button><input type="date" id="agDate" value="${date}"><button class="icon-btn" id="agNext">›</button>
       <button class="icon-btn" id="agToday">Hoy</button>
-      ${isAdmin() ? `<button class="btn btn-outline btn-sm" id="agBlock">🔒 Bloquear horas</button><button class="btn btn-primary btn-sm" id="agNew">+ Nueva reserva</button>` : ""}`) + `
+      ${isAdmin() ? `<button class="btn btn-outline btn-sm" id="agBlock">${ico("lock", 16)} Bloquear horas</button><button class="btn btn-primary btn-sm" id="agNew">+ Nueva reserva</button>` : ""}`) + `
     <p class="muted"><strong>${fmtDate(date)}</strong> · Sucursal ${esc(br.name)} · ${br.boxes} box${Number(br.boxes) > 1 ? "es" : ""} de atención</p>
-    <div class="legend"><span style="--c:#f0e6d8">Confirmada</span><span style="--c:#fff1d6">Esperando pago (bloqueo temporal)</span><span style="--c:#e4e9f3">Realizada</span><span style="--c:#e7e1da">Bloqueo manual</span><span style="--c:#f1f1f1">Box ocupado / cita en otra sucursal</span></div>
+    <div class="legend"><span style="--c:var(--cafe-dark)">Confirmada</span><span style="--c:var(--warn)">Esperando pago</span><span style="--c:#3e5381">Realizada</span><span style="--c:#8f8274">Bloqueado</span><span style="--c:#c9c0b6">Ocupado en otra sucursal</span></div>
     <div class="table-wrap"><div class="agenda" style="grid-template-columns:60px repeat(${pros.length}, minmax(170px,1fr))">${grid}</div></div>
     ${isAdmin() ? `<p class="tiny muted">Haz clic en un espacio libre para agendar o bloquear. Las zonas rayadas son horarios en que la profesional no está disponible en esta sucursal.</p>` : ""}`;
   $("#agBranch").onchange = e => { view.branch = e.target.value; tAgenda(); };
@@ -409,7 +400,7 @@ function bookingDetail(id) {
         <div class="bd-meta">${chip(b.status)}<span>Código <b>${b.code}</b></span><span>${b.source === "web" ? "Reserva web" : "Creada en el panel"}</span></div>
       </div>
     </div>
-    ${b.status === "paid_conflict" ? `<div class="notice">⚠️ Esta clienta pagó el abono después del tiempo límite y su horario ya había sido tomado. <strong>Reagenda su hora</strong> o devuélvele el abono desde Mercado Pago y luego cancela la reserva.</div>` : ""}
+    ${b.status === "paid_conflict" ? `<div class="notice">Pagó después del tiempo límite y el horario ya estaba tomado. <strong>Reagenda la hora</strong> o devuelve el abono y cancela la reserva.</div>` : ""}
     <div class="bd-grid">
       <section class="bd-card">
         <h4>${ico("calendar", 16)} Cita</h4>
@@ -437,7 +428,7 @@ function bookingDetail(id) {
         <div><small>Saldo pendiente</small><strong class="${saldo ? "due" : "ok"}">${money(saldo)}</strong></div>
       </div>
       <div class="progress"><div style="width:${pct}%"></div></div>
-      <p class="bd-pct">${saldo ? `${pct}% pagado` : "✓ Pagado completo"}</p>
+      <p class="bd-pct">${saldo ? `${pct}% pagado` : "Pagado completo"}</p>
       ${b.payments.length ? `<ul class="pay-list">${b.payments.map(p => `
         <li><span class="pl-ico">${ico(p.method.startsWith("Mercado") ? "card" : "money", 16)}</span>
           <div><strong>${esc(p.type)} · ${esc(p.method)}</strong><small>${new Date(p.at).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" })}</small></div>
@@ -450,7 +441,7 @@ function bookingDetail(id) {
       <span class="grow"></span>
       ${canEdit && live ? `<button class="btn btn-outline btn-sm" id="dRes">${ico("calendar", 16)} Reagendar</button>` : ""}
       ${canEdit && !["cancelled", "expired"].includes(b.status) && saldo > 0 ? `<button class="btn btn-outline btn-sm" id="dPay">${ico("money", 16)} Registrar pago</button>` : ""}
-      ${b.status === "confirmed" ? `<button class="btn btn-ok btn-sm" id="dDone">✓ Marcar realizada</button>` : ""}
+      ${b.status === "confirmed" ? `<button class="btn btn-ok btn-sm" id="dDone">Marcar realizada</button>` : ""}
     </div>`, "wide");
   const re = () => { closeModal(); renderTab(); };
   $("#dDone") && ($("#dDone").onclick = () => { SB.complete(b.id); toast("Atención marcada como realizada"); re(); });
@@ -643,7 +634,7 @@ function tDisponibilidad() {
         <div class="month-nav"><button class="icon-btn" id="mPrev" ${view.availMonth <= 0 ? "disabled" : ""}>‹</button><strong id="mLbl"></strong><button class="icon-btn" id="mNext">›</button></div></div>
       <div class="av-legend">${myBranches.map(b => `<span><i style="background:${brColor(b.id)}"></i>Atiende en ${esc(b.name)}</span>`).join("")}<span><i class="off"></i>No atiende</span><span><i class="closed"></i>Sucursal cerrada</span></div>
       <div id="bigCal"></div>
-      <p class="tiny muted av-tip">💡 Toca un día para bloquearlo o habilitarlo rápidamente.</p>
+      <p class="tiny muted av-tip">Toca un día para bloquearlo o habilitarlo rápidamente.</p>
     </div>
 
     <div class="av-step"><span class="n">2</span><h3>Horario habitual por sucursal</h3></div>
@@ -671,7 +662,7 @@ function tDisponibilidad() {
     <div class="card">
       <p class="muted tiny" style="margin-top:0">Tienen prioridad sobre el horario habitual. Por ejemplo: bloquea del 1 al 7 de enero en Santiago y habilita esas fechas en La Serena.</p>
       <form id="exForm" class="ex-form">
-        <div class="seg"><label><input type="radio" name="type" value="block" checked><span>🔒 Bloquear</span></label><label><input type="radio" name="type" value="open"><span>✅ Habilitar</span></label></div>
+        <div class="seg"><label><input type="radio" name="type" value="block" checked><span>Bloquear</span></label><label><input type="radio" name="type" value="open"><span>Habilitar</span></label></div>
         <select name="branch">${myBranches.map(b => `<option value="${b.id}" ${b.id === br.id ? "selected" : ""}>en ${esc(b.name)}</option>`).join("")}</select>
         <label>Desde<input type="date" name="from" required></label>
         <label>Hasta<input type="date" name="to"></label>
@@ -680,7 +671,7 @@ function tDisponibilidad() {
       </form>
       <div class="ex-list">${myBranches.flatMap(b => SB.avail(pro.id, b.id).exceptions.map(x => ({ x, b }))).sort((a, c) => a.x.from < c.x.from ? -1 : 1).map(({ x, b }) => `
         <div class="ex-item ${x.type}">
-          <span class="ex-ico">${x.type === "open" ? "✅" : "🔒"}</span>
+          <span class="ex-ico ${x.type}">${ico(x.type === "open" ? "check" : "lock", 16)}</span>
           <div><strong>${x.type === "open" ? "Habilitado" : "Bloqueado"} en ${esc(b.name)}</strong>
             <small>${x.from === x.to ? fmtDate(x.from) : `${fmtDateShort(x.from)} al ${fmtDateShort(x.to)}`}${x.note ? " · " + esc(x.note) : ""}</small></div>
           <button class="icon-btn danger" data-delex="${x.id}" data-exbr="${b.id}">Quitar</button>
@@ -744,7 +735,7 @@ function dayAvailModal(pro, ds, branches) {
     const n = SB.activeBookings().filter(x => x.proId === pro.id && x.branchId === b.id && x.date === ds).length;
     return `<div class="day-row" style="--bc:${brColor(b.id)}">
       <div><strong><i></i>${esc(b.name)}</strong><small>${h ? `Atiende de ${m2t(h.start)} a ${m2t(h.end)}` : "No atiende este día"}${n ? ` · ${n} cita${n > 1 ? "s" : ""} agendada${n > 1 ? "s" : ""}` : ""}</small></div>
-      ${h ? `<button class="btn btn-outline btn-sm" data-act="block" data-b="${b.id}">🔒 Bloquear</button>` : `<button class="btn btn-primary btn-sm" data-act="open" data-b="${b.id}">✅ Habilitar</button>`}
+      ${h ? `<button class="btn btn-outline btn-sm" data-act="block" data-b="${b.id}">Bloquear</button>` : `<button class="btn btn-primary btn-sm" data-act="open" data-b="${b.id}">Habilitar</button>`}
     </div>`;
   }).join("");
   openModal(`${mHead(fmtDate(ds), esc(pro.name), "calendar")}
@@ -1034,7 +1025,7 @@ function tPros() {
       fields: [{ name: "name", label: "Nombre", required: true }, { name: "title", label: "Cargo / especialidad" }, { name: "bio", label: "Descripción breve (se muestra en el sitio)", type: "textarea" },
         { name: "branches", label: "Atiende en", type: "checks", options: SB.data.branches.map(b => [b.id, b.name]) },
         { name: "role", label: "Tipo de acceso", type: "select", options: [["pro", "Profesional (sólo su agenda)"], ["admin", "Administradora (todo)"]] },
-        { name: "pin", label: "PIN de acceso", required: true }, { name: "active", label: "Activa (visible y agendable)", type: "checkbox" }, { name: "photo", label: "Foto", type: "image" }],
+        { name: "pin", label: "PIN de acceso", required: true }, { name: "whatsapp", label: "WhatsApp para avisos de reservas (ej: +56 9 1234 5678)" }, { name: "whatsappKey", label: "Clave CallMeBot (sólo si los avisos se envían con CallMeBot)" }, { name: "active", label: "Activa (visible y agendable)", type: "checkbox" }, { name: "photo", label: "Foto", type: "image" }],
       values: p,
       onSave: v => {
         if (!v.branches.length) return toast("Selecciona al menos una sucursal"), false;
@@ -1060,7 +1051,7 @@ function tResenas() {
   $("#main").innerHTML = pageTop("Reseñas", `<label class="tiny muted" style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" id="rvAuto" ${SB.s.reviewsAutoPublish ? "checked" : ""}> Publicar reseñas web sin revisión</label>
     <button class="btn btn-primary btn-sm" id="rvNew">+ Agregar testimonio</button>`) + `
     <div class="notice info">Puedes agregar manualmente testimonios reales de clientas anteriores (con su autorización). En el sitio se muestran sin fecha.</div>
-    <div class="card"><table class="tbl"><thead><tr><th>Clienta</th><th>Reseña</th><th>⭐</th><th>Origen</th><th>Estado</th><th></th></tr></thead><tbody>
+    <div class="card"><table class="tbl"><thead><tr><th>Clienta</th><th>Reseña</th><th>Nota</th><th>Origen</th><th>Estado</th><th></th></tr></thead><tbody>
     ${list.map(r => `<tr><td><strong>${esc(r.name)}</strong><br><small class="muted">${esc(r.service || "")}</small></td><td style="max-width:420px">${esc(r.text)}</td><td>${r.rating}</td><td>${r.source === "web" ? "Sitio web" : "Manual"}</td>
       <td>${r.approved ? '<span class="chip confirmed">Publicada</span>' : '<span class="chip pending">Por revisar</span>'}</td>
       <td style="white-space:nowrap"><button class="icon-btn" data-rvt="${r.id}">${r.approved ? "Ocultar" : "Publicar"}</button> <button class="icon-btn" data-rv="${r.id}">Editar</button></td></tr>`).join("")}
@@ -1088,8 +1079,8 @@ function tResenas() {
 function tSucursales() {
   $("#main").innerHTML = pageTop("Sucursales y horarios") + SB.data.branches.map(b => `
     <div class="card"><div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap"><div><h3>${esc(b.name)}</h3>
-      <p class="muted">📍 ${esc(b.address)}<br>🕙 ${b.weekdays.map(d => DAYS_SHORT[d]).join(", ")} · ${b.open} a ${b.close} hrs<br>🛏️ ${b.boxes} box${Number(b.boxes) > 1 ? "es" : ""} de atención ${Number(b.boxes) === 1 ? "(no se permiten dos citas simultáneas)" : ""}
-      ${(b.closedDates || []).length ? `<br>🚫 Cerrado: ${b.closedDates.map(fmtDateShort).join(", ")}` : ""}</p></div>
+      <p class="muted">${esc(b.address)}<br>${b.weekdays.map(d => DAYS_SHORT[d]).join(", ")} · ${b.open} a ${b.close} hrs<br>${b.boxes} box${Number(b.boxes) > 1 ? "es" : ""} de atención ${Number(b.boxes) === 1 ? "(no se permiten dos citas simultáneas)" : ""}
+      ${(b.closedDates || []).length ? `<br>Cerrado: ${b.closedDates.map(fmtDateShort).join(", ")}` : ""}</p></div>
       <div><button class="btn btn-outline btn-sm" data-br="${b.id}">Editar</button></div></div></div>`).join("");
   $$("[data-br]").forEach(btn => btn.onclick = () => {
     const b = SB.branch(btn.dataset.br);
@@ -1129,26 +1120,25 @@ function tNotif() {
 function tConfig() {
   const s = SB.s;
   $("#main").innerHTML = pageTop("Configuración") + `
-    <div class="card"><h3>Sitio, contacto y reservas</h3><div id="cfgForm"></div></div>
-    <div class="card"><h3>Pasarelas de pago</h3>
-      ${payStatus(false)}
-      <p class="muted tiny" style="margin-top:.8rem">Las credenciales se configuran en el archivo <strong>.env</strong> del servidor (nunca dentro de la página), por seguridad. Los pasos están en LEEME.md.</p></div>
+    <div class="card"><div id="cfgForm"></div></div>
+    <div class="card"><h3>Pagos online</h3>${payStatus(false)}</div>
     <div class="card"><h3>Respaldo de datos</h3>
-      <p class="muted">Descarga una copia de toda la información (servicios, agendas, clientas, reseñas) o restaura una copia anterior.</p>
-      <div class="toolbar"><button class="btn btn-outline btn-sm" id="bkExp">⬇ Descargar respaldo</button>
-      <label class="btn btn-outline btn-sm">⬆ Restaurar respaldo<input type="file" accept=".json" id="bkImp" hidden></label>
-      <button class="btn btn-danger btn-sm" id="bkReset">Restablecer datos de ejemplo</button></div></div>`;
+      <p class="muted small">Descarga una copia de toda la información o restaura una copia anterior.</p>
+      <div class="toolbar"><button class="btn btn-outline btn-sm" id="bkExp">Descargar respaldo</button>
+      <label class="btn btn-outline btn-sm">Restaurar respaldo<input type="file" accept=".json" id="bkImp" hidden></label>
+      <span class="grow"></span><button class="btn btn-ghost-danger btn-sm" id="bkReset">Restablecer datos de ejemplo</button></div></div>`;
   const fields = [
+    { type: "heading", label: "Sitio web" },
     { name: "spaName", label: "Nombre del spa" }, { name: "email", label: "Correo de contacto" },
-    { name: "heroTitle", label: "Título principal", full: true }, { name: "heroSubtitle", label: "Subtítulo", type: "textarea", rows: 2 },
-    { name: "aboutText", label: "Texto 'Nosotras'", type: "textarea", rows: 3 },
+    { name: "heroTitle", label: "Título de la portada", full: true }, { name: "heroSubtitle", label: "Texto de la portada", type: "textarea", rows: 2 },
+    { name: "aboutText", label: "Texto de la sección Nosotras", type: "textarea", rows: 3 },
+    { name: "heroImage", label: "Foto de la portada", type: "image" }, { name: "aboutImage", label: "Foto de la sección Nosotras", type: "image" },
+    { type: "heading", label: "Contacto y redes sociales" },
     { name: "whatsapp", label: "WhatsApp (ej: 56912345678)" }, { name: "whatsappMessage", label: "Mensaje inicial de WhatsApp" },
     { name: "instagram", label: "Instagram (enlace)" }, { name: "facebook", label: "Facebook (enlace)" }, { name: "tiktok", label: "TikTok (enlace)" },
-    { name: "depositAmount", label: "Abono obligatorio ($)", type: "number", min: 0 }, { name: "holdMinutes", label: "Minutos de bloqueo mientras paga", type: "number", min: 3 },
-    { name: "slotStep", label: "Intervalo entre horarios (min)", type: "select", options: [15, 30, 60] }, { name: "minAdvanceMinutes", label: "Anticipación mínima para reservar (min)", type: "number", min: 0 },
-    { name: "heroImage", label: "Foto principal (portada, arco grande)", type: "image" }, { name: "heroImage2", label: "Foto redonda pequeña de la portada", type: "image" },
-    { name: "aboutImage", label: "Foto sección Nosotras", type: "image" }, { name: "whyImage1", label: "Foto 1 sección ¿Por qué SkinBody?", type: "image" },
-    { name: "whyImage2", label: "Foto 2 sección ¿Por qué SkinBody?", type: "image" }, { name: "ctaImage", label: "Foto de fondo del banner final", type: "image" }
+    { type: "heading", label: "Reservas" },
+    { name: "depositAmount", label: "Abono para reservar ($)", type: "number", min: 0 }, { name: "holdMinutes", label: "Minutos para pagar antes de liberar la hora", type: "number", min: 3 },
+    { name: "slotStep", label: "Intervalo entre horarios (min)", type: "select", options: [15, 30, 60] }, { name: "minAdvanceMinutes", label: "Anticipación mínima para reservar (min)", type: "number", min: 0 }
   ];
   // reutiliza formModal pero dentro de la tarjeta
   formModal({ title: "", fields, values: s, cls: "", onSave: v => { v.slotStep = Number(v.slotStep); Object.assign(s, v); SB.save(); toast("Configuración guardada"); } });

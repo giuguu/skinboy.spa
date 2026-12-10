@@ -6,7 +6,6 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 let BRANCH = sessionStorage.getItem("sb_branch");
 let CAT = "limpiezas";
-let GAL = "Todas";
 let bk = null;            // estado del asistente de reservas
 let holdTimer = null;
 let reviewRating = 5;
@@ -21,16 +20,29 @@ $("#modal").addEventListener("click", e => { if (e.target.id === "modal" || e.ta
 
 const waLink = (msg) => `https://wa.me/${SB.s.whatsapp}?text=${encodeURIComponent(msg || SB.s.whatsappMessage)}`;
 
-/* ============ 1. SUCURSAL ============ */
+/* íconos de línea (en lugar de emojis) */
+const ICONS = {
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  calendar: '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.8 3.4-6 7-6s6.3 2.2 7 6"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.7 4.5 4.5"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  alert: '<path d="M12 8v5M12 16.5h.01"/><circle cx="12" cy="12" r="9"/>'
+};
+const icon = (k, size = 18) => `<svg class="i" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ""}</svg>`;
+
+/* ============ SUCURSAL ============ */
 function renderGate() {
   $("#gateBranches").innerHTML = SB.data.branches.map(b => `
     <button class="gate-card" data-branch="${b.id}">
       <div class="gate-img">${imgTag(b.image, "Sucursal " + b.name)}</div>
       <div class="gate-info">
         <h3>${esc(b.name)}</h3>
-        <p>📍 ${esc(b.address)}</p>
-        <p>🕙 ${hoursText(b)}</p>
-        <span class="btn btn-primary btn-sm">Elegir ${esc(b.name)}</span>
+        <p>${icon("pin", 16)} ${esc(b.address)}</p>
+        <p>${icon("clock", 16)} ${hoursText(b)}</p>
       </div>
     </button>`).join("");
   $$(".gate-card").forEach(c => c.onclick = () => selectBranch(c.dataset.branch));
@@ -40,7 +52,7 @@ function hoursText(b) {
   const names = wd.map(d => DAYS_SHORT[d]);
   const consecutive = wd.every((d, i) => i === 0 || d === wd[i - 1] + 1);
   const days = consecutive && wd.length > 2 ? `${DAYS[wd[0]]} a ${DAYS[wd[wd.length - 1]]}` : names.join(", ");
-  return `${days} · ${b.open} a ${b.close} hrs`;
+  return `${days}, ${b.open} a ${b.close} hrs`;
 }
 function selectBranch(id) {
   BRANCH = id; sessionStorage.setItem("sb_branch", id);
@@ -60,75 +72,16 @@ function renderAll() {
   $("#heroBranch").textContent = "Sucursal " + br.name;
   $("#heroTitle").textContent = s.heroTitle;
   $("#heroSubtitle").textContent = s.heroSubtitle;
-  $("#heroMedia").innerHTML = imgTag(s.heroImage, "Foto principal");
+  $("#heroMedia").innerHTML = imgTag(s.heroImage, "SkinBody Spa");
+  $("#heroInfo").innerHTML = `
+    <li>${icon("pin")}<span>${esc(br.address)} · <a href="${esc(br.mapUrl)}" target="_blank" rel="noopener">Cómo llegar</a></span></li>
+    <li>${icon("clock")}<span>${hoursText(br)}</span></li>`;
   $("#depositNote").textContent = money(s.depositAmount);
-  $("#branchStrip").innerHTML = `
-    <div><span class="ico">📍</span><div><small>Dirección ${esc(br.name)}</small><strong>${esc(br.address)}</strong></div></div>
-    <div><span class="ico">🕙</span><div><small>Horario de atención</small><strong>${hoursText(br)}</strong></div></div>
-    <div><a class="btn btn-outline btn-sm" href="${esc(br.mapUrl)}" target="_blank" rel="noopener">Cómo llegar</a></div>`;
-  $("#servicesBranchNote").textContent = `Mostrando servicios disponibles en ${br.name}.`;
-  renderHome();
   renderPromos(); renderCatTabs(); renderServices(); renderAbout(); renderGallery(); renderReviews(); renderContact(); renderBooking();
   $("#footerYear").textContent = `© ${new Date().getFullYear()} ${s.spaName}`;
-  const wl = waLink(); $("#waFloat").href = wl; $("#waBig").href = wl; $("#waCta").href = wl;
-  observeReveal();
+  const wl = waLink(); $("#waFloat").href = wl; $("#waBig").href = wl;
 }
-
-/* ============ INICIO (portada enriquecida) ============ */
-function renderHome() {
-  const s = SB.s, br = SB.branch(BRANCH);
-  $("#heroRound").innerHTML = imgTag(s.heroImage2, "Tratamiento facial");
-  const revs = SB.data.reviews.filter(r => r.approved);
-  const avg = revs.length ? (revs.reduce((a, r) => a + Number(r.rating), 0) / revs.length) : 5;
-  $("#heroRating").innerHTML = `<span class="stars">★★★★★</span><strong>${avg.toFixed(1).replace(".", ",")}</strong><small>${revs.length} reseña${revs.length === 1 ? "" : "s"} de clientas</small>`;
-  $("#heroTrust").innerHTML = `
-    <div><strong>${SB.data.branches.length}</strong><span>Sucursales</span></div>
-    <div><strong>${SB.data.services.filter(x => x.active).length}+</strong><span>Tratamientos</span></div>
-    <div><strong>24/7</strong><span>Agenda online</span></div>`;
-  renderNextSlot();
-  const names = SB.servicesForBranch(BRANCH).map(x => x.name);
-  const items = names.map(n => `<span>${esc(n)}</span><i>✦</i>`).join("");
-  $("#marquee").innerHTML = items + items;
-  $("#specGrid").innerHTML = SB.data.categories.map((c, i) => {
-    const list = SB.servicesForBranch(BRANCH, c.id);
-    if (!list.length) return "";
-    const from = Math.min(...list.map(x => Number(x.promoPrice || x.price)));
-    return `<article class="spec reveal" data-cat="${c.id}">
-      <div class="spec-img">${imgTag(c.image || list[0].image, c.name)}</div>
-      <div class="spec-body"><span class="spec-n">0${i + 1}</span><h3>${esc(c.name)}</h3><p>${esc(c.description)}</p>
-        <div class="spec-meta"><span>${list.length} opciones · desde <strong>${money(from)}</strong></span><span class="spec-arrow">→</span></div></div>
-    </article>`;
-  }).join("");
-  $$("#specGrid .spec").forEach(el => el.onclick = () => { CAT = el.dataset.cat; renderCatTabs(); renderServices(); document.getElementById("servicios").scrollIntoView({ behavior: "smooth" }); });
-  $("#whyImg1").innerHTML = imgTag(s.whyImage1, "Nuestro spa");
-  $("#whyImg2").innerHTML = imgTag(s.whyImage2, "Productos profesionales");
-  $("#ctaBg").innerHTML = imgTag(s.ctaImage, "Spa");
-  $("#howDeposit").textContent = `${money(s.depositAmount)} con Mercado Pago, que se descuentan del total.`;
-}
-function renderNextSlot() {
-  const svs = SB.servicesForBranch(BRANCH);
-  const el = $("#nextSlot");
-  if (!svs.length) { el.hidden = true; return; }
-  const sv = svs.reduce((a, b) => Number(a.duration) <= Number(b.duration) ? a : b);
-  const t = todayStr();
-  for (let i = 0; i < 45; i++) {
-    const d = addDays(t, i), sl = SB.slots(BRANCH, sv.id, "any", d);
-    if (sl.length) {
-      const dd = parseDate(d);
-      const label = i === 0 ? "Hoy" : i === 1 ? "Mañana" : `${DAYS[dd.getDay()]} ${dd.getDate()}`;
-      el.hidden = false;
-      el.innerHTML = `<span class="pulse"></span><div><small>Próxima hora disponible</small><strong>${label} · ${sl[0].time} hrs</strong></div>`;
-      el.onclick = () => document.getElementById("agendar").scrollIntoView({ behavior: "smooth" });
-      return;
-    }
-  }
-  el.hidden = true;
-}
-function observeReveal() {
-  if (!("IntersectionObserver" in window)) return $$(".reveal").forEach(e => e.classList.add("in"));
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .12 });
-  $$(".reveal:not(.in)").forEach(e => io.observe(e));
-}
+function renderNextSlot() {} // (la portada ya no muestra la próxima hora)
 
 function renderPromos() {
   const list = SB.data.promotions.filter(p => p.active && p.branches.includes(BRANCH));
@@ -136,51 +89,51 @@ function renderPromos() {
   $("#promoGrid").innerHTML = list.map(p => `
     <article class="promo">
       <div class="promo-img">${imgTag(p.image, p.title)}</div>
-      <div class="promo-body"><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p>
-      <a href="#agendar" class="link">Agendar →</a></div>
+      <div class="promo-body"><span class="promo-tag">Promoción</span><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p>
+      <a href="#agendar" class="link">Reservar</a></div>
     </article>`).join("");
 }
 
-/* ============ 2. SERVICIOS ============ */
+/* ============ SERVICIOS ============ */
 function renderCatTabs() {
-  $("#catTabs").innerHTML = SB.data.categories.map(c => `<button class="tab ${c.id === CAT ? "active" : ""}" data-cat="${c.id}">${esc(c.name)}</button>`).join("");
+  const cats = SB.data.categories.filter(c => SB.servicesForBranch(BRANCH, c.id).length);
+  if (!cats.some(c => c.id === CAT) && cats[0]) CAT = cats[0].id;
+  $("#catTabs").innerHTML = cats.map(c => `<button class="tab ${c.id === CAT ? "active" : ""}" data-cat="${c.id}">${esc(c.name)}</button>`).join("");
   $$("#catTabs .tab").forEach(t => t.onclick = () => { CAT = t.dataset.cat; renderCatTabs(); renderServices(); });
   $("#catDesc").textContent = SB.category(CAT)?.description || "";
 }
+const durText = s => `${s.duration} min${Number(s.sessions) > 1 ? ` · ${s.sessions} sesiones` : ""}`;
+const priceHtml = s => `${s.promoPrice ? `<s>${money(s.price)}</s> ` : ""}${money(s.promoPrice || s.price)}`;
 function renderServices() {
   const list = SB.servicesForBranch(BRANCH, CAT);
   $("#serviceGrid").innerHTML = list.length ? list.map(s => `
     <article class="service-card">
-      <div class="service-img">${imgTag(s.image, s.name)}<span class="badge">${esc(s.type || "")}</span></div>
+      <button class="service-img" data-detail="${s.id}" aria-label="Ver detalle de ${esc(s.name)}">${imgTag(s.image, s.name)}</button>
       <div class="service-body">
         <h3>${esc(s.name)}</h3>
         <p class="muted">${esc(s.description)}</p>
-        ${s.includes?.length ? `<ul class="includes">${s.includes.slice(0, 4).map(i => `<li>${esc(i)}</li>`).join("")}${s.includes.length > 4 ? `<li class="more">+ ${s.includes.length - 4} más</li>` : ""}</ul>` : ""}
-        <div class="service-meta">
-          <span>⏱ ${s.duration} min${Number(s.sessions) > 1 ? ` · ${s.sessions} sesiones` : ""}</span>
-          <span class="price">${s.promoPrice ? `<s>${money(s.price)}</s> ` : ""}${money(s.promoPrice || s.price)}</span>
-        </div>
+        <div class="service-meta"><span>${durText(s)}</span><span class="price">${priceHtml(s)}</span></div>
         <div class="service-actions">
-          <button class="btn btn-outline btn-sm" data-detail="${s.id}">Ver detalle</button>
-          <button class="btn btn-primary btn-sm" data-book="${s.id}">Agendar</button>
+          <button class="link-btn" data-detail="${s.id}">Ver detalle</button>
+          <button class="btn btn-primary btn-sm" data-book="${s.id}">Reservar</button>
         </div>
       </div>
-    </article>`).join("") : `<p class="muted">No hay servicios en esta categoría para ${esc(SB.branch(BRANCH).name)}.</p>`;
+    </article>`).join("") : `<p class="muted center">No hay servicios de esta categoría en ${esc(SB.branch(BRANCH).name)}.</p>`;
   $$("[data-book]").forEach(b => b.onclick = () => startBookingWith(b.dataset.book));
   $$("[data-detail]").forEach(b => b.onclick = () => serviceDetail(b.dataset.detail));
 }
 function serviceDetail(id) {
   const s = SB.service(id);
   openModal(`
-    <button class="modal-close" data-close>×</button>
+    <button class="modal-close" data-close aria-label="Cerrar">${icon("x", 20)}</button>
     <div class="detail-img">${imgTag(s.image, s.name)}</div>
     <div class="detail-body">
-      <p class="eyebrow">${esc(SB.category(s.category)?.name)} · ${esc(s.type || "")}</p>
+      <p class="eyebrow">${esc(SB.category(s.category)?.name || "")}</p>
       <h2>${esc(s.name)}</h2>
-      <p>${esc(s.description)}</p>
-      ${s.includes?.length ? `<h4>¿Qué incluye?</h4><ul class="includes">${s.includes.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
-      <div class="service-meta big"><span>⏱ ${s.duration} min${Number(s.sessions) > 1 ? ` · ${s.sessions} sesiones` : ""}</span><span class="price">${money(s.promoPrice || s.price)}</span></div>
-      <button class="btn btn-primary btn-block" id="detailBook">Agendar este servicio</button>
+      <p class="muted">${esc(s.description)}</p>
+      ${s.includes?.length ? `<h4>Incluye</h4><ul class="includes">${s.includes.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
+      <div class="detail-meta"><span>${durText(s)}</span><span class="price">${priceHtml(s)}</span></div>
+      <button class="btn btn-primary btn-block" id="detailBook">Reservar este servicio</button>
     </div>`, "wide");
   $("#detailBook").onclick = () => { closeModal(); startBookingWith(id); };
 }
@@ -189,58 +142,72 @@ function serviceDetail(id) {
 function renderAbout() {
   $("#aboutMedia").innerHTML = imgTag(SB.s.aboutImage, "Nuestras instalaciones");
   $("#aboutText").textContent = SB.s.aboutText;
-  $("#teamBranch").textContent = SB.branch(BRANCH).name;
   $("#team").innerHTML = SB.prosForBranch(BRANCH).map(p => `
     <div class="team-card">
       <div class="avatar">${imgTag(p.photo, p.name)}</div>
-      <div><strong>${esc(p.name)}</strong><small>${esc(p.title)}</small><p class="muted">${esc(p.bio || "")}</p></div>
+      <div><strong>${esc(p.name)}</strong><small>${esc(p.title)}</small></div>
     </div>`).join("");
 }
 
 /* ============ GALERÍA ============ */
 function renderGallery() {
-  const cats = ["Todas", ...new Set(SB.data.gallery.map(g => g.category))];
-  $("#galTabs").innerHTML = cats.map(c => `<button class="tab ${c === GAL ? "active" : ""}" data-g="${esc(c)}">${esc(c)}</button>`).join("");
-  $$("#galTabs .tab").forEach(t => t.onclick = () => { GAL = t.dataset.g; renderGallery(); });
-  const list = SB.data.gallery.filter(g => GAL === "Todas" || g.category === GAL);
-  $("#gallery").innerHTML = list.map(g => `<figure class="gal-item" data-img="${g.id}">${imgTag(g.image, g.title)}<figcaption>${esc(g.title)}</figcaption></figure>`).join("");
+  const list = SB.data.gallery.slice(0, 6);
+  $("#galeria").hidden = !list.length;
+  $("#gallery").innerHTML = list.map(g => `<figure class="gal-item" data-img="${g.id}">${imgTag(g.image, g.title)}</figure>`).join("");
   $$(".gal-item").forEach(f => f.onclick = () => {
     const g = SB.data.gallery.find(x => x.id === f.dataset.img);
-    openModal(`<button class="modal-close" data-close>×</button>${imgTag(g.image, g.title, "full")}<p class="center">${esc(g.title)}</p>`, "image");
+    openModal(`<button class="modal-close" data-close aria-label="Cerrar">${icon("x", 20)}</button>${imgTag(g.image, g.title, "full")}${g.title ? `<p class="center">${esc(g.title)}</p>` : ""}`, "image");
   });
 }
 
-/* ============ 7. RESEÑAS ============ */
+/* ============ RESEÑAS ============ */
+const starsHtml = n => `<span class="stars" aria-label="${n} de 5">${"★".repeat(n)}<span class="off">${"★".repeat(5 - n)}</span></span>`;
 function renderReviews() {
   const list = SB.data.reviews.filter(r => r.approved);
-  $("#reviews").innerHTML = list.map(r => `
+  const avg = list.length ? list.reduce((a, r) => a + Number(r.rating), 0) / list.length : 0;
+  $("#reviewsAvg").innerHTML = list.length ? `${starsHtml(Math.round(avg))} ${avg.toFixed(1).replace(".", ",")} de 5 · ${list.length} reseña${list.length === 1 ? "" : "s"}` : "";
+  $("#reviews").innerHTML = list.slice(-3).reverse().map(r => `
     <blockquote class="review">
-      <div class="stars">${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</div>
-      <p>“${esc(r.text)}”</p>
+      ${starsHtml(Number(r.rating))}
+      <p>${esc(r.text)}</p>
       <footer><strong>${esc(r.name)}</strong>${r.service ? `<span>${esc(r.service)}</span>` : ""}</footer>
-    </blockquote>`).join("") || `<p class="muted center">Sé la primera en dejar tu reseña ✨</p>`;
-  $("#reviewService").innerHTML = `<option value="">— Selecciona —</option>` + SB.data.services.filter(s => s.active).map(s => `<option>${esc(s.name)}</option>`).join("");
-  renderStars();
+    </blockquote>`).join("") || `<p class="muted center">Aún no hay reseñas.</p>`;
 }
 function renderStars() {
-  $("#starsInput").innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" class="${n <= reviewRating ? "on" : ""}">★</button>`).join("");
+  $("#starsInput").innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" class="${n <= reviewRating ? "on" : ""}" aria-label="${n} estrellas">★</button>`).join("");
   $$("#starsInput button").forEach(b => b.onclick = () => { reviewRating = +b.dataset.n; renderStars(); });
 }
-$("#reviewForm").onsubmit = async e => {
-  e.preventDefault();
-  const f = new FormData(e.target);
-  const rv = { name: f.get("name").trim(), service: f.get("service"), rating: reviewRating, text: f.get("text").trim() };
-  if (REMOTE()) {
-    try { await SB.api("POST", "api/reviews", rv); } catch (err) { return toast(err.message); }
-  } else {
-    SB.data.reviews.push(Object.assign({ id: SB.uid("rev"), approved: !!SB.s.reviewsAutoPublish, source: "web" }, rv));
-    SB.save();
-  }
-  e.target.reset(); reviewRating = 5; renderReviews();
-  toast(SB.s.reviewsAutoPublish ? "¡Gracias por tu reseña! 💛" : "¡Gracias! Tu reseña será publicada una vez revisada 💛");
+$("#writeReview").onclick = () => {
+  reviewRating = 5;
+  openModal(`
+    <button class="modal-close" data-close aria-label="Cerrar">${icon("x", 20)}</button>
+    <div class="detail-body">
+      <h2>Escribir una reseña</h2>
+      <form id="reviewForm" class="form">
+        <label>Tu nombre<input name="name" required maxlength="40"></label>
+        <label>Tratamiento<select name="service"><option value="">Selecciona</option>${SB.data.services.filter(s => s.active).map(s => `<option>${esc(s.name)}</option>`).join("")}</select></label>
+        <label>Calificación<div class="stars-input" id="starsInput"></div></label>
+        <label>Comentario<textarea name="text" required maxlength="500" rows="3"></textarea></label>
+        <button class="btn btn-primary btn-block" type="submit">Enviar reseña</button>
+      </form>
+    </div>`, "narrow");
+  renderStars();
+  $("#reviewForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const rv = { name: f.get("name").trim(), service: f.get("service"), rating: reviewRating, text: f.get("text").trim() };
+    if (REMOTE()) {
+      try { await SB.api("POST", "api/reviews", rv); } catch (err) { return toast(err.message); }
+    } else {
+      SB.data.reviews.push(Object.assign({ id: SB.uid("rev"), approved: !!SB.s.reviewsAutoPublish, source: "web" }, rv));
+      SB.save();
+    }
+    closeModal(); renderReviews();
+    toast(SB.s.reviewsAutoPublish ? "Gracias por tu reseña." : "Gracias. Publicaremos tu reseña después de revisarla.");
+  };
 };
 
-/* ============ 8. CONTACTO ============ */
+/* ============ CONTACTO ============ */
 function socialLinks() {
   const s = SB.s, out = [];
   if (s.instagram) out.push(`<a href="${esc(s.instagram)}" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg></a>`);
@@ -252,13 +219,12 @@ function socialLinks() {
 function renderContact() {
   $("#contactGrid").innerHTML = SB.data.branches.map(b => `
     <div class="contact-card ${b.id === BRANCH ? "current" : ""}">
-      <h3>${esc(b.name)}${b.id === BRANCH ? ' <small>· tu sucursal</small>' : ""}</h3>
-      <p>📍 ${esc(b.address)}</p>
-      <p>🕙 ${hoursText(b)}</p>
-      <a href="${esc(b.mapUrl)}" target="_blank" rel="noopener" class="link light">Ver en el mapa →</a>
+      <h3>${esc(b.name)}</h3>
+      <p>${icon("pin", 16)} ${esc(b.address)}</p>
+      <p>${icon("clock", 16)} ${hoursText(b)}</p>
+      <a href="${esc(b.mapUrl)}" target="_blank" rel="noopener" class="link light">Ver en el mapa</a>
     </div>`).join("");
   $("#socials").innerHTML = socialLinks();
-  $("#socialsFooter").innerHTML = socialLinks();
 }
 
 /* =====================================================================
@@ -292,10 +258,10 @@ function renderBooking() {
 
 function renderSummary() {
   const br = SB.branch(BRANCH), sv = bk.serviceId && SB.service(bk.serviceId);
-  const pro = bk.proId && bk.proId !== "any" ? SB.pro(bk.proId)?.name : bk.proId === "any" ? "Sin preferencia" : "—";
+  const pro = bk.proId && bk.proId !== "any" ? SB.pro(bk.proId)?.name : bk.proId === "any" ? "Cualquier profesional" : "—";
   const price = sv ? Number(sv.promoPrice || sv.price) : 0;
   $("#bkSummary").innerHTML = `
-    <h4>Resumen</h4>
+    <h4>Tu reserva</h4>
     <dl>
       <dt>Sucursal</dt><dd>${esc(br.name)} <button class="link-btn" onclick="showGate()">cambiar</button></dd>
       <dt>Servicio</dt><dd>${sv ? esc(sv.name) : "—"}</dd>
@@ -308,7 +274,7 @@ function renderSummary() {
       <div><span>Abono para reservar</span><strong>${money(SB.s.depositAmount)}</strong></div>
       <div class="saldo"><span>Saldo a pagar en el spa</span><strong>${money(Math.max(0, price - SB.s.depositAmount))}</strong></div>
     </div>` : ""}
-    <p class="tiny muted">📍 ${esc(br.address)}</p>`;
+    <p class="tiny muted">${esc(br.address)}</p>`;
 }
 
 /* Paso 1: servicio */
@@ -333,8 +299,8 @@ function stepPro() {
     <h3>Elige tu profesional</h3>
     <div class="pick-list">
       <button class="pick ${bk.proId === "any" ? "selected" : ""}" data-p="any">
-        <div class="pick-thumb icon">✨</div>
-        <div class="pick-info"><strong>Sin preferencia</strong><small>Te mostramos todos los horarios disponibles</small></div>
+        <div class="pick-thumb icon">${icon("users", 26)}</div>
+        <div class="pick-info"><strong>Cualquier profesional</strong><small>Más horarios disponibles</small></div>
       </button>
       ${pros.map(p => `
       <button class="pick ${p.id === bk.proId ? "selected" : ""}" data-p="${p.id}">
@@ -342,7 +308,7 @@ function stepPro() {
         <div class="pick-info"><strong>${esc(p.name)}</strong><small>${esc(p.title)}</small></div>
       </button>`).join("")}
     </div>
-    <div class="step-nav"><button class="btn btn-outline btn-sm" id="back">← Volver</button></div>`;
+    <div class="step-nav"><button class="btn btn-outline btn-sm" id="back">Volver</button></div>`;
   $$("#bkMain [data-p]").forEach(b => b.onclick = () => { bk.proId = b.dataset.p; bk.date = bk.time = null; goStep(3); });
   $("#back").onclick = () => goStep(1);
 }
@@ -383,8 +349,8 @@ function stepDate() {
       </div>
     </div>
     <div class="step-nav">
-      <button class="btn btn-outline btn-sm" id="back">← Volver</button>
-      <button class="btn btn-primary btn-sm" id="next" ${bk.time ? "" : "disabled"}>Continuar →</button>
+      <button class="btn btn-outline btn-sm" id="back">Volver</button>
+      <button class="btn btn-primary btn-sm" id="next" ${bk.time ? "" : "disabled"}>Continuar</button>
     </div>`;
   $("#prevM").onclick = () => { bk.month = new Date(y, mo - 1, 1); stepDate(); };
   $("#nextM").onclick = () => { bk.month = new Date(y, mo + 1, 1); stepDate(); };
@@ -406,10 +372,10 @@ function stepData() {
       <label>Nombre y apellido<input name="name" required minlength="2" maxlength="80" value="${esc(bk.name)}" autocomplete="name"></label>
       <label>Teléfono<input name="phone" required type="tel" value="${esc(bk.phone)}" placeholder="+56 9 1234 5678" autocomplete="tel" pattern="[0-9+ ]{8,16}"></label>
       <label>Correo electrónico<input name="email" required type="email" value="${esc(bk.email)}" autocomplete="email"></label>
-      <label class="check"><input type="checkbox" required> Entiendo que para confirmar mi reserva debo pagar un abono de ${money(SB.s.depositAmount)}, que se descuenta del valor total del tratamiento.</label>
+      <label class="check"><input type="checkbox" required> Acepto pagar un abono de ${money(SB.s.depositAmount)} para confirmar. Se descuenta del total.</label>
       <div class="step-nav">
-        <button type="button" class="btn btn-outline btn-sm" id="back">← Volver</button>
-        <button class="btn btn-primary btn-sm" id="toPay">Ir a pagar abono →</button>
+        <button type="button" class="btn btn-outline btn-sm" id="back">Volver</button>
+        <button class="btn btn-primary btn-sm" id="toPay">Continuar al pago</button>
       </div>
     </form>`;
   $("#back").onclick = () => goStep(3);
@@ -423,11 +389,11 @@ function stepData() {
     if (REMOTE()) { try { r = await SB.api("POST", "api/hold", payload); } catch (err) { r = { error: err.message, conflict: err.status === 409 }; } }
     else r = SB.createHold(payload);
     if (r.error) {
-      toast(r.error, 6000); btn.disabled = false; btn.textContent = "Ir a pagar abono →";
+      toast(r.error, 6000); btn.disabled = false; btn.textContent = "Continuar al pago";
       if (!REMOTE() || r.conflict) { if (REMOTE()) await refreshPublic(true); bk.time = null; return goStep(3); }
       return;
     }
-    bk.bookingId = r.booking.id; bk.booking = r.booking; bk.methods = REMOTE() ? (r.methods || { simulated: true }) : { simulated: true }; bk.simulated = !!bk.methods.simulated;
+    bk.bookingId = r.booking.id; bk.booking = r.booking; bk.methods = REMOTE() ? (r.methods || {}) : {};
     saveBk();
     goStep(5);
   };
@@ -436,12 +402,13 @@ function stepData() {
 /* Paso 5: abono (la hora queda bloqueada temporalmente mientras paga) */
 function stepPay() {
   const b = curBooking();
+  if (bk.payResult) return stepPayResult(b);
   const sv = SB.service(b.serviceId), pro = SB.pro(b.proId);
+  const opts = payOptions();
   $("#bkMain").innerHTML = `
     <h3>Paga tu abono para confirmar</h3>
     <div class="hold-box">
-      <p>⏳ Reservamos este horario para ti por <strong id="countdown">--:--</strong> minutos.</p>
-      <small>Si no completas el pago, el horario se libera automáticamente.</small>
+      ${icon("clock")}<p>Te guardamos este horario por <strong id="countdown">--:--</strong>. Si no pagas, se libera.</p>
     </div>
     <div class="pay-card">
       <p><strong>${esc(sv.name)}</strong><br>${fmtDate(b.date)} · ${b.start} hrs · con ${esc(pro.name)}</p>
@@ -450,8 +417,8 @@ function stepPay() {
       <div class="pay-row"><span>Saldo a pagar en el spa</span><span>${money(Math.max(0, b.price - b.deposit))}</span></div>
     </div>
     <div class="pay-choose">
-      <p class="pay-choose-t">Elige cómo pagar</p>
-      ${payOptions().map((o, i) => `
+      <p class="pay-choose-t">Medio de pago</p>
+      ${opts.map((o, i) => `
       <label class="pay-opt">
         <input type="radio" name="payWith" value="${o.id}" ${i === 0 ? "checked" : ""}>
         <span class="pay-opt-box">
@@ -460,14 +427,15 @@ function stepPay() {
           <span class="pay-radio"></span>
         </span>
       </label>`).join("")}
-      <button class="btn btn-primary btn-block btn-pay" id="payBtn">🔒 Pagar ${money(b.deposit)}</button>
-      <p class="tiny muted center">${!REMOTE() ? "⚠ Sitio abierto sin servidor: para pagar ábrelo con INICIAR-SITIO.bat." : bk.simulated ? "Modo de prueba: el pago es simulado, no se cobra dinero." : "Serás redirigida al sitio seguro del medio de pago. Al aprobarse el pago, tu reserva se confirma automáticamente."}</p>
+      ${opts.length ? `<button class="btn btn-primary btn-block btn-pay" id="payBtn">Pagar ${money(b.deposit)}</button>` : ""}
+      <p class="tiny muted center">${!REMOTE() ? "Para pagar, abre el sitio con INICIAR-SITIO.bat."
+        : !opts.length ? "El pago online no está disponible en este momento. Escríbenos por WhatsApp para agendar."
+        : "Pagarás en el sitio seguro del medio de pago. Tu reserva se confirma al aprobarse."}</p>
     </div>
     <div class="step-nav"><button class="btn btn-outline btn-sm" id="cancelHold">Cancelar y elegir otro horario</button></div>`;
-  $("#payBtn").onclick = async () => {
-    const via = ($("input[name=payWith]:checked") || {}).value || "webpay";
+  if ($("#payBtn")) $("#payBtn").onclick = async () => {
     if (!REMOTE()) return needServer();
-    if (bk.simulated) return openCheckout(b, via);
+    const via = ($("input[name=payWith]:checked") || {}).value || "webpay";
     const btn = $("#payBtn"); btn.disabled = true; btn.textContent = `Conectando con ${via === "webpay" ? "Webpay" : "Mercado Pago"}…`;
     try {
       const r = await SB.api("POST", `api/pay/${b.id}/${via}`);
@@ -481,7 +449,7 @@ function stepPay() {
       } else location.href = r.url;
     } catch (e) {
       toast(e.message || "No pudimos conectar con el medio de pago.", 7000);
-      btn.disabled = false; btn.textContent = `🔒 Pagar ${money(b.deposit)}`;
+      btn.disabled = false; btn.textContent = `Pagar ${money(b.deposit)}`;
       if (e.status === 409) { clearInterval(holdTimer); clearBookingRef(); await refreshPublic(true); goStep(3); }
     }
   };
@@ -511,9 +479,10 @@ function clearBookingRef() { bk.bookingId = null; bk.booking = null; bk.methods 
 const LOGO_WEBPAY = `<svg viewBox="0 0 92 28" aria-label="Webpay"><text x="0" y="20" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#d5006d">web</text><text x="38" y="20" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#1f1f1f">pay</text></svg>`;
 const LOGO_MP = `<svg viewBox="0 0 92 28" aria-label="Mercado Pago"><ellipse cx="14" cy="14" rx="13" ry="9" fill="#00b1ea"/><path d="M6 14c3-3 5-3 8 0s5 3 8 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/><text x="31" y="12" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#2d3277">mercado</text><text x="31" y="23" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="#2d3277">pago</text></svg>`;
 function payOptions() {
-  const m = bk.methods || { simulated: true }, out = [];
-  if (m.webpay || m.simulated) out.push({ id: "webpay", logo: LOGO_WEBPAY, name: "Webpay", desc: "Débito (Redcompra), crédito y prepago" });
-  if (m.mp || m.simulated) out.push({ id: "mp", logo: LOGO_MP, name: "Mercado Pago", desc: "Tarjetas o saldo en tu cuenta Mercado Pago" });
+  // sin servidor se muestran las opciones, pero al pagar se explica cómo iniciar el servidor
+  const m = REMOTE() ? (bk.methods || {}) : { webpay: true, mp: true }, out = [];
+  if (m.webpay) out.push({ id: "webpay", logo: LOGO_WEBPAY, name: "Webpay", desc: "Débito (Redcompra), crédito y prepago" });
+  if (m.mp) out.push({ id: "mp", logo: LOGO_MP, name: "Mercado Pago", desc: "Tarjetas o saldo en tu cuenta Mercado Pago" });
   return out;
 }
 
@@ -523,7 +492,7 @@ async function needServer() {
   try { up = (await fetch("http://localhost:3000/api/ping", { cache: "no-store" })).ok; } catch (e) {}
   openModal(`
     <div class="need-server">
-      <div class="ns-ico">🔒</div>
+      <div class="ns-ico">${icon("lock", 30)}</div>
       <h3>Para pagar, abre el sitio con el servidor</h3>
       <p>Abriste la página con doble clic sobre <b>index.html</b>. Así el navegador no puede conectarse con Webpay ni Mercado Pago (las claves de pago deben estar protegidas en el servidor).</p>
       ${up ? `<a class="btn btn-primary btn-block" href="http://localhost:3000/#agendar">Abrir el sitio con pagos reales →</a>`
@@ -532,29 +501,40 @@ async function needServer() {
     </div>`, "narrow");
 }
 
-/* Pago simulado: sólo cuando Mercado Pago aún no está configurado en el servidor
-   (o cuando el sitio se abre sin servidor, con doble clic). */
-function openCheckout(b, via = "webpay") {
-  const name = via === "webpay" ? "Webpay" : "Mercado Pago";
-  openModal(`
-    <div class="checkout">
-      <div class="checkout-head ${via}">${via === "webpay" ? LOGO_WEBPAY : LOGO_MP} <small>(simulación de pago)</small></div>
-      <p>Pago a <strong>${esc(SB.s.spaName)}</strong></p>
-      <p class="checkout-amount">${money(b.deposit)}</p>
-      <p class="muted tiny">Abono reserva · ${esc(SB.service(b.serviceId).name)}</p>
-      <button class="btn ${via === "webpay" ? "btn-wp" : "btn-mp"} btn-block" id="mpOk">Aprobar pago</button>
-      <button class="btn btn-outline btn-block" id="mpFail">Rechazar / cerrar sin pagar</button>
-    </div>`, "narrow");
-  $("#mpOk").onclick = async () => {
-    let r;
-    if (REMOTE()) { try { r = await SB.api("POST", `api/dev/pay/${b.id}?via=${via}`); } catch (e) { r = { error: e.message }; } }
-    else r = SB.confirmPayment(b.id, via === "webpay" ? "Webpay · Débito" : "Mercado Pago", "SIM-" + Date.now());
-    closeModal(); clearInterval(holdTimer);
-    if (r.error) { toast(r.error, 6000); clearBookingRef(); return goStep(3); }
-    bk.booking = r.booking; sessionStorage.removeItem("sb_bk");
-    goStep(6);
+/* Resultado del pago con Webpay (rechazado, anulado o con error).
+   El pago aprobado se muestra en el paso 6 (confirmación). */
+const WP_MSG = {
+  rechazado: ["Pago rechazado", "Webpay no autorizó el pago. No se realizó ningún cobro."],
+  anulado: ["Pago anulado", "Anulaste el pago en Webpay. No se realizó ningún cobro."],
+  tiempo: ["Pago no completado", "Se acabó el tiempo para pagar en Webpay. No se realizó ningún cobro."],
+  error: ["No pudimos confirmar el pago", "Hubo un problema al comunicarnos con Webpay. Si se descontó dinero de tu cuenta, escríbenos por WhatsApp."]
+};
+function stepPayResult(b) {
+  const [title, text] = WP_MSG[bk.payResult] || WP_MSG.rechazado;
+  const wp = b.webpay || {};
+  const canRetry = b.status === "pending" && b.holdUntil > Date.now();
+  $("#bkMain").innerHTML = `
+    <div class="done">
+      <div class="done-icon fail">${icon("x", 30)}</div>
+      <h3>${title}</h3>
+      <p>${text}</p>
+      <div class="pay-card">
+        <div class="pay-row"><span>Orden de compra</span><strong>${esc(wp.buyOrder || "—")}</strong></div>
+        <div class="pay-row"><span>Monto</span><strong>${money(wp.amount ?? b.deposit)}</strong></div>
+        <div class="pay-row"><span>Estado</span><span>${esc(title)}</span></div>
+      </div>
+      ${canRetry ? `<p class="muted">Tu horario sigue reservado unos minutos: puedes intentarlo de nuevo.</p>` : `<p class="muted">El horario fue liberado. Por favor elige uno nuevo.</p>`}
+      <div class="step-nav" style="justify-content:center;gap:.6rem">
+        ${canRetry ? `<button class="btn btn-primary btn-sm" id="retryPay">Intentar nuevamente</button>` : ""}
+        <button class="btn btn-outline btn-sm" id="otherSlot">Elegir otro horario</button>
+      </div>
+    </div>`;
+  if ($("#retryPay")) $("#retryPay").onclick = () => { bk.payResult = null; saveBk(); renderBooking(); };
+  $("#otherSlot").onclick = async () => {
+    clearInterval(holdTimer); bk.payResult = null;
+    if (canRetry) { try { await SB.api("POST", `api/hold/${b.id}/cancel`); } catch (e) {} }
+    await refreshPublic(true); clearBookingRef(); goStep(3);
   };
-  $("#mpFail").onclick = () => { closeModal(); toast("El pago no se completó. Aún puedes intentarlo mientras el horario siga reservado."); };
 }
 
 /* Paso 6: confirmación */
@@ -565,15 +545,21 @@ function stepDone() {
   $$("#bkSteps li").forEach(li => li.className = "done");
   $("#bkMain").innerHTML = `
     <div class="done">
-      <div class="done-icon ${conflict ? "warn" : ""}">${conflict ? "!" : "✓"}</div>
+      <div class="done-icon ${conflict ? "warn" : ""}">${conflict ? icon("alert", 30) : icon("check", 30)}</div>
       <h3>${conflict ? "Recibimos tu pago" : "¡Tu reserva está confirmada!"}</h3>
       ${conflict ? `<p>Tu pago llegó después del tiempo límite y el horario fue tomado por otra persona. <strong>Te contactaremos para reagendar tu hora o devolver tu abono.</strong></p>` : ""}
       <p>Código de reserva: <strong>${b.code}</strong></p>
       <div class="pay-card">
         <p><strong>${esc(sv.name)}</strong></p>
-        <p>📅 ${fmtDate(b.date)} · ${b.start} hrs</p>
-        <p>👩 ${esc(pro.name)}</p>
-        <p>📍 ${esc(br.name)} — ${esc(br.address)}</p>
+        <p>${fmtDate(b.date)}, ${b.start} hrs</p>
+        <p>Con ${esc(pro.name)}</p>
+        <p class="muted">${esc(br.name)}, ${esc(br.address)}</p>
+        ${b.webpay && b.webpay.approved ? `
+        <div class="pay-row"><span>Pago</span><strong>Aprobado · Webpay</strong></div>
+        <div class="pay-row"><span>Orden de compra</span><strong>${esc(b.webpay.buyOrder)}</strong></div>
+        <div class="pay-row"><span>Monto pagado</span><strong>${money(b.webpay.amount)}</strong></div>
+        ${b.webpay.authorizationCode ? `<div class="pay-row"><span>Código de autorización</span><span>${esc(b.webpay.authorizationCode)}</span></div>` : ""}
+        ${b.webpay.paymentType ? `<div class="pay-row"><span>Medio</span><span>${esc(b.webpay.paymentType)}${b.webpay.card ? " ****" + esc(b.webpay.card) : ""}</span></div>` : ""}` : ""}
         <div class="pay-row"><span>Abono pagado</span><strong>${money(b.paid)}</strong></div>
         <div class="pay-row"><span>Saldo a pagar en el spa</span><strong>${money(Math.max(0, b.price - b.paid))}</strong></div>
       </div>
@@ -585,10 +571,18 @@ function stepDone() {
 }
 
 /* ---------------------------------------------------------------------
-   Regreso desde Mercado Pago: index.html?bk=ID&payment_id=...&status=...
+   Regreso desde el medio de pago:
+   - Webpay:       index.html?bk=ID&medio=webpay&estado=aprobado|rechazado|anulado|tiempo|error
+                   (el servidor ya hizo Transaction.commit antes de redirigir)
+   - Mercado Pago: index.html?bk=ID&payment_id=...&status=...
 --------------------------------------------------------------------- */
 async function handlePaymentReturn() {
   const q = new URLSearchParams(location.search), id = q.get("bk");
+  if (!id && q.get("medio") === "webpay" && q.get("estado") === "error") {
+    history.replaceState(null, "", location.pathname + "#agendar");
+    toast("No pudimos identificar tu pago con Webpay. Si se descontó dinero, escríbenos por WhatsApp.", 9000);
+    return false;
+  }
   if (!id || !REMOTE()) return false;
   history.replaceState(null, "", location.pathname + "#agendar");
   let saved = null;
@@ -604,16 +598,19 @@ async function handlePaymentReturn() {
   await refreshPublic(true);
   resetBooking();
   if (saved) Object.assign(bk, saved, { month: new Date(saved.month) });
-  Object.assign(bk, { serviceId: b.serviceId, proId: bk.proId || b.proId, date: b.date, time: b.start, bookingId: b.id, booking: b });
+  Object.assign(bk, { serviceId: b.serviceId, proId: bk.proId || b.proId, date: b.date, time: b.start, bookingId: b.id, booking: b, payResult: null });
   renderAll();
+  const viaWebpay = q.get("medio") === "webpay", est = q.get("estado");
   if (b.status === "confirmed" || b.status === "completed" || b.status === "paid_conflict") {
     sessionStorage.removeItem("sb_bk"); goStep(6);
+  } else if (viaWebpay) {
+    // pago no aprobado: página de resultado con orden y monto
+    if (!bk.methods) { try { const pg = await SB.api("GET", "api/ping"); bk.methods = { webpay: pg.webpay, mp: pg.mp }; } catch (e) {} }
+    bk.payResult = est === "aprobado" ? "error" : (est || "rechazado");
+    saveBk(); goStep(5);
   } else if (b.status === "pending" && b.holdUntil > Date.now()) {
-    const est = q.get("estado");
-    if (!bk.methods) { try { const pg = await SB.api("GET", "api/ping"); bk.methods = { webpay: pg.webpay, mp: pg.mp, simulated: pg.simulated }; } catch (e) {} }
-    toast(est === "anulado" ? "Anulaste el pago en Webpay. Tu horario sigue reservado unos minutos: puedes intentarlo de nuevo o elegir otro medio."
-      : est === "error" ? "No pudimos confirmar el pago con Webpay. Si se descontó dinero, escríbenos por WhatsApp."
-      : "El pago no se completó o fue rechazado. Puedes intentarlo nuevamente mientras tu horario siga reservado.", 9000);
+    if (!bk.methods) { try { const pg = await SB.api("GET", "api/ping"); bk.methods = { webpay: pg.webpay, mp: pg.mp }; } catch (e) {} }
+    toast("El pago no se completó o fue rechazado. Puedes intentarlo nuevamente mientras tu horario siga reservado.", 9000);
     goStep(5);
   } else {
     clearBookingRef();

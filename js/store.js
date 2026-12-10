@@ -201,10 +201,10 @@ const SB = {
     const sv = this.service(booking.serviceId), br = this.branch(booking.branchId), pro = this.pro(booking.proId);
     const det = `${sv?.name} · ${fmtDate(booking.date)} a las ${booking.start} hrs · Sucursal ${br?.name} (${br?.address}) · Profesional: ${pro?.name}`;
     const subjects = {
-      confirmacion: "✅ Tu reserva en SkinBody Spa está confirmada",
-      recordatorio: "⏰ Recordatorio: mañana tienes tu cita en SkinBody Spa",
+      confirmacion: "Tu reserva en SkinBody Spa está confirmada",
+      recordatorio: "Recordatorio: mañana tienes tu cita en SkinBody Spa",
       cancelacion: "Tu reserva en SkinBody Spa fue cancelada",
-      reagendamiento: "📅 Tu reserva en SkinBody Spa fue reagendada"
+      reagendamiento: "Tu reserva en SkinBody Spa fue reagendada"
     };
     const bodies = {
       confirmacion: `Hola ${booking.clientName}, recibimos tu abono de ${money(booking.paid)}. ${det}. Saldo a pagar en el spa: ${money(booking.price - booking.paid)}. Código: ${booking.code}`,

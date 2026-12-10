@@ -27,7 +27,7 @@ const DEFAULT_DATA = {
     ctaImage: "img/inicio-cta.jpg",           // fondo del banner "Tu piel merece lo mejor"
     aboutText: "En SkinBody Spa creemos que cada piel y cada cuerpo son únicos. Por eso evaluamos cada caso de forma personalizada y trabajamos con tecnología y productos profesionales para lograr resultados reales, en un espacio cálido, tranquilo y pensado para ti.",
     whatsapp: "56900000000",              // número con código de país, sin + ni espacios
-    whatsappMessage: "Hola SkinBody Spa, tengo una consulta 😊",
+    whatsappMessage: "Hola SkinBody Spa, tengo una consulta",
     instagram: "https://instagram.com/",
     facebook: "https://facebook.com/",
     tiktok: "https://tiktok.com/",

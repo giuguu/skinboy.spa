@@ -14,6 +14,16 @@ if errorlevel 1 (
   exit /b
 )
 
+if not exist "node_modules\transbank-sdk" (
+  echo  Instalando el SDK oficial de Transbank ^(solo la primera vez^)...
+  call npm install --omit=dev
+  if errorlevel 1 (
+    echo  No se pudo instalar. Revisa tu conexion a internet y vuelve a intentarlo.
+    pause
+    exit /b
+  )
+)
+
 if not exist ".env" (
   copy ".env.example" ".env" >nul
   echo  Se creo el archivo .env con la configuracion. Ahi van las claves de Webpay / Mercado Pago.
