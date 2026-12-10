@@ -1,0 +1,11 @@
+# claves privadas y datos de clientas: NUNCA subir
+.env
+data/
+node_modules/
+
+# documento interno
+*.pdf
+
+# sistema
+.DS_Store
+Thumbs.db

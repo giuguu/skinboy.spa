@@ -1,0 +1,13 @@
+{
+  "name": "skinbody-spa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sitio web, agenda online y pasarela de pago Mercado Pago de SkinBody Spa",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

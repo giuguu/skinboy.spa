@@ -1,0 +1,53 @@
+CÓMO CAMBIAR LAS IMÁGENES DE SKINBODY SPA
+==========================================
+
+Opción 1 (la más fácil): guarda tu foto en esta carpeta con EXACTAMENTE el nombre indicado.
+Mientras una foto no exista, el sitio muestra un recuadro beige con el nombre que debe tener.
+
+  img/logo.png                       Logo (opcional; si no existe se muestra el nombre en texto)
+  img/favicon.png                    Ícono de la pestaña del navegador
+  img/hero.jpg                       Foto principal de portada (se recorta en forma de arco, vertical)
+  img/inicio-facial.jpg              Foto redonda pequeña de la portada
+  img/inicio-productos.jpg           Sección "¿Por qué SkinBody?" (foto en arco)
+  img/inicio-corporal.jpg            Tarjeta "Tratamientos corporales" del inicio
+  img/inicio-cta.jpg                 Fondo del banner "Tu piel merece lo mejor"
+  img/instalaciones.jpg              Foto sección "Nosotras" (vertical)
+  img/sucursal-santiago.jpg          Foto sucursal Santiago
+  img/sucursal-laserena.jpg          Foto sucursal La Serena
+
+  img/servicios/limpieza-basica.jpg
+  img/servicios/limpieza-profunda.jpg
+  img/servicios/limpieza-acne.jpg
+  img/servicios/limpieza-hidratacion.jpg
+  img/servicios/limpieza-dermaplaning.jpg
+  img/servicios/dermapen.jpg
+  img/servicios/peeling.jpg
+  img/servicios/radiofrecuencia-facial.jpg
+  img/servicios/vitamina-c.jpg
+  img/servicios/evaluacion-corporal.jpg
+  img/servicios/masaje-reductor.jpg
+  img/servicios/drenaje-linfatico.jpg
+  img/servicios/radiofrecuencia-corporal.jpg
+  img/servicios/pack-reductor.jpg
+  img/servicios/pack-radiofrecuencia.jpg
+
+  img/profesionales/directora.jpg
+  img/profesionales/profesional-santiago.jpg
+  img/profesionales/profesional-laserena.jpg
+
+  img/promociones/promo-1.jpg
+  img/promociones/promo-2.jpg
+
+  img/galeria/instalaciones-1.jpg   img/galeria/instalaciones-2.jpg
+  img/galeria/tratamiento-1.jpg     img/galeria/tratamiento-2.jpg
+  img/galeria/resultado-1.jpg       img/galeria/resultado-2.jpg
+
+Opción 2: entra a admin.html y en cada servicio, promoción, foto de galería, profesional
+o en Configuración, usa "Seleccionar archivo" para subir la foto desde tu computador,
+o escribe la ruta de otro archivo de esta carpeta.
+
+Recomendación: usa fotos .jpg de menos de 500 KB para que la página cargue rápido.
+
+NOTA: las fotos incluidas son IMÁGENES DE PRUEBA de Unsplash (licencia libre, uso
+comercial permitido). Reemplázalas por fotografías reales de SkinBody Spa:
+tus trabajos, tratamientos, instalaciones y resultados.
